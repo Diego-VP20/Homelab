@@ -19,3 +19,5 @@ Personal homelab built on an HPE ProLiant DL380 Gen10, running Proxmox VE.
 
 - [Proxmox VE installation](docs/proxmox-install.md)
 - [Throwaway demo container (static site)](docs/demo-container.md)
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for branch and commit conventions.
