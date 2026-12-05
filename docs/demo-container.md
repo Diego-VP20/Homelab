@@ -8,7 +8,7 @@ so the container needs no Node.js, no repo access and no deploy keys.
 |---------|-------|
 | Type | Unprivileged LXC, Debian 13 |
 | CT ID | `900` (any free ID) |
-| Resources | 1 core, 512 MB RAM, 4 GB disk on `local-lvm` |
+| Resources | 1 core, 512 MB RAM, 4 GB disk on `local-zfs` |
 | Network | `vmbr0`, DHCP (or a static IP) |
 | Web server | Caddy on port 80 |
 
@@ -32,7 +32,7 @@ pveam download local "$T"
 pct create 900 "local:vztmpl/$T" \
   --hostname site-demo \
   --cores 1 --memory 512 --swap 512 \
-  --rootfs local-lvm:4 \
+  --rootfs local-zfs:4 \
   --net0 name=eth0,bridge=vmbr0,ip=dhcp \
   --unprivileged 1 --features nesting=1 \
   --password
