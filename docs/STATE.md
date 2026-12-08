@@ -6,8 +6,8 @@ Last updated: 2026-12-08. What runs today, so the code in `tofu/` and `ansible/`
 
 | Device | Address | Notes |
 | --- | --- | --- |
-| Proxmox host `pve` | 192.168.0.10 | Web UI `:8006`, SSH as root (key only) |
-| iLO 5 | DHCP | LAN only, never exposed |
+| Proxmox host `pve` | 192.168.0.3 | Web UI `:8006`, SSH as root (key only) |
+| iLO 5 | 192.168.0.2 | LAN only, never exposed |
 
 - The router's DNS has rebind protection: public names pointing to 192.168.x.x don't resolve at home.
 - Remote access is through Tailscale (subnet route for the LAN). Nothing is port-forwarded.

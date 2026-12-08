@@ -6,7 +6,7 @@ variable "state_passphrase" {
 
 variable "proxmox_endpoint" {
   type    = string
-  default = "https://192.168.0.10:8006/"
+  default = "https://192.168.0.3:8006/"
 }
 
 variable "proxmox_node" {

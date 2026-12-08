@@ -3,7 +3,7 @@
 # and stores the token in the secrets file. The token secret is never printed.
 # Needs SSH as root to the Proxmox host. Safe to re-run (skips what exists).
 set -euo pipefail
-PVE=${PVE:-root@192.168.0.10}
+PVE=${PVE:-root@192.168.0.3}
 F=${HOMELAB_SECRETS:-$HOME/.config/homelab/secrets.env}
 
 PRIVS="Datastore.AllocateSpace,Datastore.AllocateTemplate,Datastore.Audit,Sys.Audit,SDN.Use,\

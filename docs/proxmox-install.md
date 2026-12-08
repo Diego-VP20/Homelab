@@ -8,10 +8,10 @@ How Proxmox VE 9.2 was installed on the DL380 Gen10.
 |---------|-------|
 | Version | Proxmox VE 9.2 (Debian 13 "Trixie") |
 | Disk | Single 1 TB SSD, ZFS (single-disk "raid0" pool `rpool`) |
-| Management NIC | HPE 331i port 1 (MAC `08:f1:ea:ea:8b:70`), static `192.168.0.10/24` |
+| Management NIC | HPE 331i port 1 (MAC `08:f1:ea:ea:8b:70`), static `192.168.0.3/24` |
 | Hostname | `pve.home.arpa` |
 | Install method | Unattended install (answer file baked into the ISO), booted via iLO virtual media |
-| Web UI | `https://192.168.0.10:8006` |
+| Web UI | `https://192.168.0.3:8006` |
 
 The single SSD has no redundancy. ZFS was chosen so that a second SSD can be
 added later with `zpool attach` (plus copying the boot partition with
@@ -52,7 +52,7 @@ checked via Redfish under `Systems/1/SmartStorage/ArrayControllers`.
 
    [network]
    source = "from-answer"
-   cidr = "192.168.0.10/24"
+   cidr = "192.168.0.3/24"
    gateway = "192.168.0.1"
    dns = "192.168.0.1"
    filter.ID_NET_NAME_MAC = "*08f1eaea8b70"
