@@ -1,0 +1,3 @@
+- name: Proxmox host
+  hosts: proxmox
+  roles: [pve_host]

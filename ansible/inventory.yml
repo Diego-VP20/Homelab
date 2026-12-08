@@ -1,0 +1,13 @@
+all:
+  vars:
+    ansible_user: root
+  children:
+    proxmox:
+      hosts:
+        pve:
+          ansible_host: 192.168.0.10
+    containers:
+      vars:
+        # Containers are reached through the Proxmox host.
+        ansible_ssh_common_args: -o ProxyJump=root@192.168.0.10 -o StrictHostKeyChecking=accept-new
+      hosts: {} # add containers here, each with ansible_host and ct_id

@@ -1,0 +1,1 @@
+zfs_arc_max: 17179869184 # 16 GiB of 251 GiB RAM

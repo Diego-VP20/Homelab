@@ -1,0 +1,4 @@
+# Tool versions for this repo. Install with: mise install
+[tools]
+opentofu = "1.13.2"
+"pipx:ansible-core" = "2.20"

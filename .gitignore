@@ -1,0 +1,12 @@
+# OpenTofu working files (tofu/terraform.tfstate is encrypted and committed)
+.terraform/
+*.tfstate.*
+*.tfplan
+*.tfvars
+crash.log
+
+# Secrets
+*.env
+.env*
+*.pem
+*.key

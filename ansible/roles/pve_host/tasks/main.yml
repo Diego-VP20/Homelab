@@ -1,0 +1,67 @@
+- name: Disable enterprise and Ceph repos (no subscription)
+  ansible.builtin.lineinfile:
+    path: "/etc/apt/sources.list.d/{{ item }}.sources"
+    regexp: '^Enabled:'
+    line: 'Enabled: no'
+  loop: [pve-enterprise, ceph]
+
+- name: Use the pve-no-subscription repo
+  ansible.builtin.copy:
+    dest: /etc/apt/sources.list.d/proxmox.sources
+    content: |
+      Types: deb
+      URIs: http://download.proxmox.com/debian/pve
+      Suites: trixie
+      Components: pve-no-subscription
+      Signed-By: /usr/share/keyrings/proxmox-archive-keyring.gpg
+    mode: "0644"
+
+- name: Upgrade packages (only with --tags upgrade)
+  ansible.builtin.apt:
+    update_cache: true
+    upgrade: dist
+  tags: [never, upgrade]
+
+- name: Limit ZFS ARC
+  ansible.builtin.copy:
+    dest: /etc/modprobe.d/zfs.conf
+    content: "options zfs zfs_arc_max={{ zfs_arc_max }}\n"
+    mode: "0644"
+  notify: update initramfs
+
+- name: Apply ZFS ARC limit now
+  ansible.builtin.shell: |
+    f=/sys/module/zfs/parameters/zfs_arc_max
+    [ "$(cat $f)" = "{{ zfs_arc_max }}" ] && exit 0
+    echo {{ zfs_arc_max }} > $f && echo changed
+  register: arc
+  changed_when: "'changed' in arc.stdout"
+
+- name: Set timezone
+  ansible.builtin.shell: |
+    [ "$(timedatectl show -p Timezone --value)" = "{{ timezone }}" ] && exit 0
+    timedatectl set-timezone {{ timezone }} && echo changed
+  register: tz
+  changed_when: "'changed' in tz.stdout"
+
+- name: Admin SSH key for root (/root/.ssh/authorized_keys links here, cluster fs)
+  ansible.builtin.lineinfile:
+    path: /etc/pve/priv/authorized_keys
+    line: "{{ admin_ssh_key }}"
+
+- name: Admin SSH key inside the managed containers
+  ansible.builtin.shell: |
+    pct status {{ item }} | grep -q running || { echo "CT {{ item }} not running"; exit 0; }
+    pct exec {{ item }} -- sh -c 'mkdir -p -m 700 /root/.ssh; f=/root/.ssh/authorized_keys;
+      grep -qxF "$0" $f 2>/dev/null && exit 0; echo "$0" >> $f; chmod 600 $f; echo changed' "{{ admin_ssh_key }}"
+  loop: "{{ groups['containers'] | map('extract', hostvars, 'ct_id') | list }}"
+  register: ctkey
+  changed_when: "'changed' in ctkey.stdout"
+
+# Re-run after proxmox-widget-toolkit updates: the package restores the original file.
+- name: Hide the "No valid subscription" popup
+  ansible.builtin.replace:
+    path: /usr/share/javascript/proxmox-widget-toolkit/proxmoxlib.js
+    regexp: "data\\.status\\.toLowerCase\\(\\) !== 'active'"
+    replace: "false"
+  notify: restart pveproxy
