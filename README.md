@@ -21,33 +21,36 @@ Everything after the Proxmox install is code, so the setup can be rebuilt:
 
 | Folder | Tool | Manages |
 | --- | --- | --- |
-| `tofu/` | [OpenTofu](https://opentofu.org) | Proxmox containers (Cloudflare provider ready for DNS) |
-| `ansible/` | [Ansible](https://docs.ansible.com) | Host settings and the software inside the containers |
+| `tofu/` | [OpenTofu](https://opentofu.org) + [bpg/proxmox](https://registry.terraform.io/providers/bpg/proxmox) | VMs and images, one stack per service |
+| `ansible/` | [Ansible](https://docs.ansible.com) | The Proxmox host and everything inside the VMs |
+| `secrets.sops.yaml` | [SOPS](https://getsops.io) + [age](https://age-encryption.org) | Secrets, encrypted in the repo |
 
-OpenTofu's state (`tofu/terraform.tfstate`) is committed, but always encrypted with a passphrase (AES-GCM), so the repo only holds ciphertext. Secrets live in `~/.config/homelab/secrets.env` on the admin machine.
+OpenTofu state is committed but always encrypted. Start with [docs/conventions.md](docs/conventions.md).
 
-First time on a machine:
+First time on a machine (needs the age key in `~/.config/sops/age/keys.txt` and the Proxmox
+token in `~/homelab/.secrets/proxmox.env`, see [conventions](docs/conventions.md#secrets)):
 
 ```bash
-mise install                       # OpenTofu + Ansible at the pinned versions
-bash scripts/secrets-setup.sh      # Cloudflare token and state passphrase (hidden input)
-bash scripts/pve-tofu-token.sh     # Proxmox API token for OpenTofu
-make init
+mise install          # OpenTofu, Ansible, SOPS, age at the pinned versions
+make init             # providers for the base stack (STACK=<name> for others)
 ```
 
 Day to day:
 
 ```bash
-make plan      # what would OpenTofu change?
-make apply     # create or change containers
-make check     # Ansible dry run with diff
-make deploy    # configure host and containers
+make plan STACK=base     # what would OpenTofu change?
+make apply STACK=base    # create or change VMs, then commit the state file
+make check               # Ansible dry run with diff
+make deploy              # configure host and VMs
 ```
 
-To rebuild from scratch: install Proxmox ([guide](docs/proxmox-install.md)), add the admin SSH key, then `make apply && make deploy`. On a new container the deploy prints a fresh GitHub deploy key to add to the site repo (read-only); run `make deploy` again afterwards.
+To rebuild from scratch: install Proxmox ([guide](docs/proxmox-install.md)), add the admin SSH
+key, run `make deploy` (host), then `make apply` for each stack and `make deploy` again.
 
 ## Documentation
 
+- [Conventions](docs/conventions.md): layout, IP plan, naming, proxy, secrets, how to add a service
+- [Security assessment](docs/security.md)
 - [Current state](docs/STATE.md)
 - [Proxmox VE installation](docs/proxmox-install.md)
 

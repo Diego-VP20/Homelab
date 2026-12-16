@@ -1,0 +1,10 @@
+timezone: Europe/Zurich
+domain: corp.dvpdev.me
+
+# Public keys that may log in as root on the Proxmox host and as admin on the VMs.
+# Also read by tofu/hosts.tf for cloud-init.
+admin_ssh_keys:
+  - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKMECe0a4vZ7/Zsm2EqzWLrh615mQoLxJO4jRAgpCZhi d@debian
+
+# Machines in homelab_hosts are reached at their IP, unless the inventory says otherwise.
+ansible_host: "{{ homelab_hosts[inventory_hostname].ip }}"

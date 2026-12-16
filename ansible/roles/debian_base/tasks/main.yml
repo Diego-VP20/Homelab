@@ -1,0 +1,37 @@
+# Baseline for every Debian VM (see docs/security.md).
+- name: Base packages (guest agent, automatic security updates)
+  ansible.builtin.apt:
+    name: [qemu-guest-agent, unattended-upgrades]
+    update_cache: true
+
+- name: Guest agent running
+  ansible.builtin.systemd_service:
+    name: qemu-guest-agent
+    state: started
+
+- name: Automatic security updates
+  ansible.builtin.copy:
+    dest: /etc/apt/apt.conf.d/20auto-upgrades
+    content: |
+      APT::Periodic::Update-Package-Lists "1";
+      APT::Periodic::Unattended-Upgrade "1";
+    mode: "0644"
+
+- name: Set timezone
+  ansible.builtin.shell: |
+    [ "$(timedatectl show -p Timezone --value)" = "{{ timezone }}" ] && exit 0
+    timedatectl set-timezone {{ timezone }} && echo changed
+  register: tz
+  changed_when: "'changed' in tz.stdout"
+
+- name: SSH keys only, no root login
+  ansible.builtin.copy:
+    dest: /etc/ssh/sshd_config.d/10-homelab.conf
+    content: |
+      # Managed by Ansible (debian_base)
+      PermitRootLogin no
+      PasswordAuthentication no
+      KbdInteractiveAuthentication no
+    mode: "0644"
+    validate: sshd -t -f %s
+  notify: reload sshd

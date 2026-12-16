@@ -1,6 +1,7 @@
 # Current state
 
-Last updated: 2026-12-08. What runs today, so the code in `tofu/` and `ansible/` can be checked against it. No secrets here.
+Last updated: 2026-12-16. What runs today, so the code in `tofu/` and `ansible/` can be checked against it.
+The target design is in [conventions](conventions.md). No secrets here.
 
 ## Network (home LAN 192.168.0.0/24)
 
@@ -17,14 +18,17 @@ Last updated: 2026-12-08. What runs today, so the code in `tofu/` and `ansible/`
 - Proxmox VE 9.3 on Debian 13, `pve-no-subscription` repo; enterprise and Ceph repos disabled.
 - The 1 TB SSD is a ZFS `rpool` (storages `local` and `local-zfs`). It can become a mirror with `zpool attach` when a second SSD arrives.
 - ZFS ARC limited to 16 GiB. Timezone Europe/Zurich. Subscription popup hidden (re-run `make deploy` after updates).
-- `vmbr0` on `eno1` (331i port 1). The other NIC ports are unused.
+- `vmbr0` on `eno1` (331i port 1). `vmbr1` (servers) and `vmbr2` (lab): internal, no uplink, no host IP. The other NIC ports are unused.
+- SSH keys only, Proxmox firewall on (SSH/8006/ping from the LAN only). See [security](security.md).
+- API user `terraform@pve`, token `iac`, role `HomelabIaC` (least privilege).
+- Images: Debian 13 cloud image (`local:import/…`, `tofu/stacks/base`) and the Debian 13 LXC template.
+- VMs: none yet.
 
 ## Domain `dvpdev.me`
 
-- Registered at Namecheap, DNS on Cloudflare.
-- No records managed yet; the OpenTofu Cloudflare provider is configured for future use.
+- Registered at Namecheap, DNS on Cloudflare. No records. The AD domain `corp.dvpdev.me` is internal only.
 
 ## Open TODOs
 
-- Backups (vzdump or PBS), not only on the same SSD.
-- Planned workloads: GitLab, mail relay, Windows VMs, Jellyfin.
+- No backups by decision: the repo + age key are the recovery path.
+- Services: see the reserved table in [conventions](conventions.md#reserved-addresses).

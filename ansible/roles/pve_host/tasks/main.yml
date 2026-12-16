@@ -44,19 +44,13 @@
   register: tz
   changed_when: "'changed' in tz.stdout"
 
-- name: Admin SSH key for root (/root/.ssh/authorized_keys links here, cluster fs)
+- name: Admin SSH keys for root (/root/.ssh/authorized_keys links here, cluster fs)
   ansible.builtin.lineinfile:
     path: /etc/pve/priv/authorized_keys
-    line: "{{ admin_ssh_key }}"
-
-- name: Admin SSH key inside the managed containers
-  ansible.builtin.shell: |
-    pct status {{ item }} | grep -q running || { echo "CT {{ item }} not running"; exit 0; }
-    pct exec {{ item }} -- sh -c 'mkdir -p -m 700 /root/.ssh; f=/root/.ssh/authorized_keys;
-      grep -qxF "$0" $f 2>/dev/null && exit 0; echo "$0" >> $f; chmod 600 $f; echo changed' "{{ admin_ssh_key }}"
-  loop: "{{ groups['containers'] | map('extract', hostvars, 'ct_id') | list }}"
-  register: ctkey
-  changed_when: "'changed' in ctkey.stdout"
+    regexp: "^{{ item.split()[:2] | join(' ') | regex_escape }}( |$)"
+    line: "{{ item }}"
+    unsafe_writes: true
+  loop: "{{ admin_ssh_keys }}"
 
 # Re-run after proxmox-widget-toolkit updates: the package restores the original file.
 - name: Hide the "No valid subscription" popup
@@ -65,3 +59,14 @@
     regexp: "data\\.status\\.toLowerCase\\(\\) !== 'active'"
     replace: "false"
   notify: restart pveproxy
+
+- name: Debian 13 LXC template
+  ansible.builtin.command: pveam download local {{ lxc_template }}
+  args:
+    creates: /var/lib/vz/template/cache/{{ lxc_template }}
+
+- name: Security hardening (see docs/security.md)
+  ansible.builtin.import_tasks: security.yml
+
+- name: Internal bridges (see docs/conventions.md)
+  ansible.builtin.import_tasks: network.yml
