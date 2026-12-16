@@ -53,7 +53,7 @@ OPNsense 26.7 and Proxmox VE 9.3.1.
 ## lab-win11 (stealth Windows 11 VM)
 
 Scope: VM 620 on the lab net ([design](lab-win11.md)). Checked on 2026-12-16 against Proxmox
-VE 9.3.1 (QEMU 11.1) and Windows 11 25H2.
+VE 9.3.1 (QEMU 11.1) and Windows 11 build 26300.9457.
 
 | # | Finding | Risk | Fix | Where |
 | --- | --- | --- | --- | --- |
@@ -63,7 +63,7 @@ VE 9.3.1 (QEMU 11.1) and Windows 11 25H2.
 | W4 | The answer file holds the local password and D.'s product key in plain text. | Secrets left on the host or in `C:\Windows\Panther`. | Password from SOPS, key from `~/homelab/.secrets` (never in the repo). The answer CD and its folder are mode 600 and deleted after Setup; the first-logon script deletes Windows' copy of the answer file and the AutoLogon password; the log contains no secrets. | `roles/lab_win11` |
 | W5 | Remote access (RDP, SSH) to a machine on an internet-facing net. | Password guessing or exploits from the internet or the lab net. | Nothing is forwarded to the lab net. RDP with NLA and SSH with keys only (no passwords), both limited to the admin VPN (10.99.0.0/24) in the Windows firewall too. | `templates/firstlogon.ps1.j2` |
 | W6 | Automatic BitLocker device encryption on Windows 11 24H2+. | Recovery key saved nowhere (local account); a lost vTPM state would lock the disk. | Turned off in the answer file. The disk lives on the host's ZFS pool, which is the trust boundary anyway. | `templates/autounattend.xml.j2` |
-| W7 | Hidden hypervisor = no Hyper-V enlightenments, and the guest sees `vmx`. | Slower timers/IPIs; Windows may enable VBS/Memory integrity as nested Hyper-V. | Accepted: real PCs run VBS too, and it is a security gain. 6 vCPUs are enough. Host has `kvm_intel nested=1`. | accepted |
+| W7 | Hidden hypervisor = no Hyper-V enlightenments. | Slower timers/IPIs; Windows left VBS/Memory integrity off on this build. | Accepted: 6 vCPUs are plenty for a desktop. VBS can be turned on in Windows Security (nested Hyper-V works, host has `kvm_intel nested=1`), at the cost of speed and a visible Hyper-V. | accepted |
 | W8 | Spoofed identity values are public in the repo. | Anyone reading the repo can recognise this VM. | Accepted: the disguise is aimed at software inside the VM, not at readers of the repo. | `hosts.yml` |
 | W9 | Windows updates and Defender. | Unpatched desktop on the internet. | Windows Update and Defender stay on (defaults); the VM is not domain-joined and not managed by Ansible after install. | accepted |
 | W10 | Snapshot `clean-install` and TPM/EFI state on the single SSD, no backups. | Disk loss loses the VM. | IaC reinstalls it unattended (finding 11). Keep personal data in it reproducible or synced elsewhere. | accepted |

@@ -34,7 +34,7 @@ cd ansible && LAB_WIN11_ISO=/mnt/c/Users/<you>/Downloads/<win11>.iso \
 ```
 
 The install takes about 20 to 40 minutes. The ISO stays on the host
-(`local:iso/win11-enterprise.iso`) for a reinstall. D.'s key is read from
+(`local:iso/win11-x64-en-us.iso`) for a reinstall. D.'s key is read from
 `~/homelab/.secrets/win11-enterprise.key` on the machine running Ansible, never from the repo.
 
 **Reinstall:** `qm stop 620 && qm rollback 620 clean-install`. For a full rebuild, destroy
@@ -47,15 +47,19 @@ then see new hardware and ask to re-activate.
 
 ## What is still detectable
 
-Checked with pafish and al-khaser after the install (see the PR for the run). Known limits,
-none fixable without patching QEMU/OVMF or passing through real hardware:
+Checked from inside Windows after the install (WMI/PnP, 2026-12-17). Windows reports a Dell
+Precision 7920 Tower with `HypervisorPresent=False`, Dell BIOS 2.38.0 and board 060K5C, the
+Xeon Gold 6128, Samsung RDIMM and SSD with their part numbers and serials, an Intel 82574L
+NIC with the Dell MAC, Secure Boot on and no VirtIO/QEMU drivers or services. No VBS
+(Windows didn't enable it). Still visible, none fixable without patching QEMU/OVMF or
+passing through real hardware:
 
 | Signal | Why |
 | --- | --- |
-| Timing (RDTSC around CPUID, VM exits) | KVM traps CPUID; a timing check sees the extra cost. Needs a patched host kernel. |
-| PCI IDs of the display (`1234:1111`, "Microsoft Basic Display Adapter") and the PCIe root ports/bridges (`1b36:*`, Red Hat) | Proxmox's q35 layout and QEMU's emulated VGA. A passed-through GPU would hide the display. |
+| Timing (RDTSC around CPUID, VM exits) and 6 cores without Hyper-Threading | KVM traps CPUID; a timing check sees the extra cost. Needs a patched host kernel. |
+| PCI IDs of the display (`1234:1111`, subsystem `1af4`, "Microsoft Basic Display Adapter") and the PCIe root ports/bridges (`1b36:000c`, `1b36:0001`, Red Hat) | Proxmox's q35 layout and QEMU's emulated VGA. A passed-through GPU would hide the display. |
 | TPM manufacturer "IBM" (`swtpm`) | Hard-coded in libtpms. Real Dells have Infineon/Nuvoton/STM chips. |
-| SMBIOS chassis type "Other" and missing OEM tables | QEMU can't set the type 3 chassis type; it also lacks many tables a real Dell has. |
+| SMBIOS chassis type 1 "Other" (a tower is 7) and missing OEM tables | QEMU can't set the type 3 chassis type; it also lacks many tables a real Dell has. |
 | Boot splash, OVMF/EDK II strings in the firmware | Proxmox boot logo and the generic OVMF build. |
-| ACPI device names (`QEMU0002`, fw_cfg) and missing sensors (no fans, temperatures, battery data) | QEMU's ACPI tables; WMI thermal queries come back empty. |
+| ACPI device names (`QEMU0002`, fw_cfg) and missing sensors (0 thermal zones, 0 fans in WMI) | QEMU's ACPI tables; WMI thermal queries come back empty. |
 | Fresh-install traits (no browser history, few programs, short uptime) | Use it like a normal PC; that is the part no hypervisor can fake. |
