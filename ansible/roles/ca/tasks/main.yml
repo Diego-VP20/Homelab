@@ -1,0 +1,174 @@
+# step-ca, the internal ACME CA (docs/pki.md, docs/security.md#step-ca).
+# The root key never comes here: the intermediate key is made on this host and its CSR is
+# signed on the admin machine with CA_ROOT_KEY from secrets.sops.yaml.
+
+- name: Smallstep apt key (pinned in the repo, fingerprint 35BAA0B33E9EB396F59CA838C0BA5CE6DC6315A3)
+  ansible.builtin.copy:
+    src: smallstep.asc
+    dest: /etc/apt/keyrings/smallstep.asc
+    mode: "0644"
+
+- name: Smallstep apt repository (upstream step-ca gets security fixes first)
+  ansible.builtin.copy:
+    dest: /etc/apt/sources.list.d/smallstep.sources
+    content: |
+      Types: deb
+      URIs: https://packages.smallstep.com/stable/debian
+      Suites: debs
+      Components: main
+      Signed-By: /etc/apt/keyrings/smallstep.asc
+    mode: "0644"
+
+- name: Automatic updates include step-ca, and restart it after an upgrade
+  ansible.builtin.copy:
+    dest: /etc/apt/apt.conf.d/52homelab-step-ca
+    content: |
+      // Managed by Ansible (roles/ca)
+      Unattended-Upgrade::Origins-Pattern { "site=packages.smallstep.com"; };
+      DPkg::Post-Invoke { "systemctl try-restart step-ca.service || true"; };
+    mode: "0644"
+
+- name: Packages
+  ansible.builtin.apt:
+    name: [step-ca, nftables]
+    update_cache: true
+
+- name: Host firewall
+  ansible.builtin.template:
+    src: nftables.conf.j2
+    dest: /etc/nftables.conf
+    mode: "0644"
+    validate: nft -c -f %s
+  notify: reload nftables
+
+- name: Host firewall on at boot
+  ansible.builtin.systemd_service:
+    name: nftables
+    enabled: true
+    state: started
+
+- name: Service user
+  ansible.builtin.user:
+    name: step-ca
+    system: true
+    shell: /usr/sbin/nologin
+    home: /var/lib/step-ca
+    create_home: false
+
+- name: Config directory (step-ca can read, not write)
+  ansible.builtin.file:
+    path: /etc/step-ca
+    state: directory
+    owner: root
+    group: step-ca
+    mode: "0750"
+
+- name: Root certificate
+  ansible.builtin.copy:
+    dest: /etc/step-ca/root.crt
+    content: "{{ homelab_ca_roots['homelab-root-ca'] }}"
+    mode: "0644"
+  notify: restart step-ca
+
+- name: Is the intermediate signed by the root, matching its key and valid for another year?
+  ansible.builtin.shell: |
+    set -e
+    cd /etc/step-ca
+    openssl verify -CAfile root.crt intermediate.crt
+    openssl x509 -checkend 31536000 -noout -in intermediate.crt
+    [ "$(openssl x509 -noout -pubkey -in intermediate.crt)" = "$(openssl pkey -pubout -in intermediate.key)" ]
+  register: intermediate
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: New intermediate CA
+  when: intermediate.rc != 0
+  block:
+    - name: Key and CSR (the key never leaves this host)
+      ansible.builtin.command: >
+        openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes
+        -keyout /etc/step-ca/intermediate.key.new -out /etc/step-ca/intermediate.csr
+        -subj "/O=dvpdev/CN=dvpdev Homelab Intermediate CA {{ ansible_date_time.year }}"
+      changed_when: true
+
+    - name: Read the CSR
+      ansible.builtin.slurp:
+        src: /etc/step-ca/intermediate.csr
+      register: csr
+
+    - name: Sign it with the offline root (admin machine, CA_ROOT_KEY from SOPS)
+      delegate_to: localhost
+      become: false
+      ansible.builtin.shell:
+        executable: /bin/bash
+        cmd: >
+          set -euo pipefail;
+          [ -n "${CA_ROOT_KEY:-}" ] || { echo "CA_ROOT_KEY missing: run through scripts/with-secrets" >&2; exit 1; };
+          openssl x509 -req -sha256 -days {{ ca_intermediate_days }}
+          -set_serial 0x$(openssl rand -hex 16)
+          -CA <(printf '%s' "$ROOT") -CAkey <(printf '%s\n' "$CA_ROOT_KEY")
+          -extfile <(printf '%s\n' "$EXT") -extensions v3
+        stdin: "{{ csr.content | b64decode }}"
+      environment:
+        ROOT: "{{ homelab_ca_roots['homelab-root-ca'] }}"
+        EXT: |
+          [v3]
+          basicConstraints = critical,CA:TRUE,pathlen:0
+          keyUsage = critical,digitalSignature,keyCertSign,cRLSign
+          subjectKeyIdentifier = hash
+          authorityKeyIdentifier = keyid:always
+          nameConstraints = critical,{{ ca_name_constraints }}
+      register: signed
+      changed_when: true
+
+    - name: Install the intermediate certificate
+      ansible.builtin.copy:
+        dest: /etc/step-ca/intermediate.crt
+        content: "{{ signed.stdout }}\n"
+        mode: "0644"
+
+    - name: Install its key (readable by step-ca only)
+      ansible.builtin.shell: |
+        set -e
+        cd /etc/step-ca
+        install -o root -g step-ca -m 0640 intermediate.key.new intermediate.key
+        rm -f intermediate.key.new intermediate.csr
+      changed_when: true
+      notify: restart step-ca
+
+- name: Config
+  ansible.builtin.template:
+    src: ca.json.j2
+    dest: /etc/step-ca/ca.json
+    owner: root
+    group: step-ca
+    mode: "0640"
+  notify: restart step-ca
+
+- name: Service unit
+  ansible.builtin.copy:
+    src: step-ca.service
+    dest: /etc/systemd/system/step-ca.service
+    mode: "0644"
+  notify: restart step-ca
+
+- name: step-ca running
+  ansible.builtin.systemd_service:
+    name: step-ca
+    enabled: true
+    state: started
+    daemon_reload: true
+
+- name: Apply pending restarts
+  ansible.builtin.meta: flush_handlers
+
+- name: ACME directory answers with a certificate from our root
+  ansible.builtin.uri:
+    url: https://{{ ca_ip }}/acme/acme/directory
+    ca_path: /etc/step-ca/root.crt
+  register: health
+  retries: 10
+  delay: 3
+  until: health.status == 200
+  check_mode: false

@@ -1,6 +1,6 @@
 - name: Proxmox host
   hosts: proxmox
-  roles: [pve_host]
+  roles: [pve_host, ca_trust]
 
 - name: OPNsense (firewall, router, reverse proxy, WireGuard)
   hosts: firewall
@@ -9,9 +9,13 @@
 
 - name: Debian VM baseline
   hosts: debian
-  roles: [debian_base]
+  roles: [debian_base, ca_trust]
 
 # Service plays go below, one per service (see docs/conventions.md).
+
+- name: step-ca (internal ACME CA, docs/pki.md)
+  hosts: ca
+  roles: [ca]
 
 - name: Mail (Postfix + Dovecot, internal only)
   hosts: mail
