@@ -1,0 +1,132 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Unattended Windows 11 install for lab-win11 (roles/lab_win11). Holds a password: the CD it
+     lives on is deleted after Setup, and firstlogon.ps1 deletes the copy Windows keeps. -->
+{% set id = lab_win11.identity %}
+{% set mac = id.mac | replace(':', '-') %}
+{% set arch = 'processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State"' %}
+<unattend xmlns="urn:schemas-microsoft-com:unattend">
+  <settings pass="windowsPE">
+    <component name="Microsoft-Windows-International-Core-WinPE" {{ arch }}>
+      <SetupUILanguage><UILanguage>{{ lab_win11_ui_language }}</UILanguage></SetupUILanguage>
+      <InputLocale>{{ lab_win11_input_locale }}</InputLocale>
+      <SystemLocale>{{ lab_win11_user_locale }}</SystemLocale>
+      <UILanguage>{{ lab_win11_ui_language }}</UILanguage>
+      <UserLocale>{{ lab_win11_user_locale }}</UserLocale>
+    </component>
+    <component name="Microsoft-Windows-Setup" {{ arch }}>
+      <DiskConfiguration>
+        <Disk wcm:action="add">
+          <DiskID>0</DiskID>
+          <WillWipeDisk>true</WillWipeDisk>
+          <CreatePartitions>
+            <CreatePartition wcm:action="add"><Order>1</Order><Type>EFI</Type><Size>260</Size></CreatePartition>
+            <CreatePartition wcm:action="add"><Order>2</Order><Type>MSR</Type><Size>16</Size></CreatePartition>
+            <CreatePartition wcm:action="add"><Order>3</Order><Type>Primary</Type><Extend>true</Extend></CreatePartition>
+          </CreatePartitions>
+          <ModifyPartitions>
+            <ModifyPartition wcm:action="add"><Order>1</Order><PartitionID>1</PartitionID><Format>FAT32</Format><Label>System</Label></ModifyPartition>
+            <ModifyPartition wcm:action="add"><Order>2</Order><PartitionID>2</PartitionID></ModifyPartition>
+            <ModifyPartition wcm:action="add"><Order>3</Order><PartitionID>3</PartitionID><Format>NTFS</Format><Label>OS</Label><Letter>C</Letter></ModifyPartition>
+          </ModifyPartitions>
+        </Disk>
+      </DiskConfiguration>
+      <ImageInstall>
+        <OSImage>
+          <InstallFrom>
+            <MetaData wcm:action="add"><Key>/IMAGE/NAME</Key><Value>{{ lab_win11_image }}</Value></MetaData>
+          </InstallFrom>
+          <InstallTo><DiskID>0</DiskID><PartitionID>3</PartitionID></InstallTo>
+        </OSImage>
+      </ImageInstall>
+      <UserData>
+        <AcceptEula>true</AcceptEula>
+        <FullName>{{ id.user }}</FullName>
+        <!-- Public generic key, it only picks the edition. D.'s own key is applied after first
+             logon (firstlogon.ps1). -->
+        <ProductKey><Key>{{ lab_win11_setup_key }}</Key><WillShowUI>Never</WillShowUI></ProductKey>
+      </UserData>
+    </component>
+  </settings>
+  <settings pass="specialize">
+    <component name="Microsoft-Windows-Shell-Setup" {{ arch }}>
+      <ComputerName>{{ id.computer_name }}</ComputerName>
+      <TimeZone>{{ lab_win11_timezone }}</TimeZone>
+      <RegisteredOwner>{{ id.user }}</RegisteredOwner>
+    </component>
+    <component name="Microsoft-Windows-TCPIP" {{ arch }}>
+      <Interfaces>
+        <Interface wcm:action="add">
+          <Identifier>{{ mac }}</Identifier>
+          <Ipv4Settings><DhcpEnabled>false</DhcpEnabled></Ipv4Settings>
+          <UnicastIpAddresses>
+            <IpAddress wcm:action="add" wcm:keyValue="1">{{ lab_win11.ip }}/{{ lab_win11_net.cidr.split('/')[1] }}</IpAddress>
+          </UnicastIpAddresses>
+          <Routes>
+            <Route wcm:action="add"><Identifier>0</Identifier><Prefix>0.0.0.0/0</Prefix><NextHopAddress>{{ lab_win11_net.gateway }}</NextHopAddress></Route>
+          </Routes>
+        </Interface>
+      </Interfaces>
+    </component>
+    <component name="Microsoft-Windows-DNS-Client" {{ arch }}>
+      <Interfaces>
+        <Interface wcm:action="add">
+          <Identifier>{{ mac }}</Identifier>
+          <DNSServerSearchOrder>
+{% for dns in lab_win11_net.dns %}
+            <IpAddress wcm:action="add" wcm:keyValue="{{ loop.index }}">{{ dns }}</IpAddress>
+{% endfor %}
+          </DNSServerSearchOrder>
+        </Interface>
+      </Interfaces>
+    </component>
+    <component name="Microsoft-Windows-Deployment" {{ arch }}>
+      <RunSynchronous>
+        <!-- No automatic BitLocker device encryption: its recovery key would go nowhere
+             (local account) and the vTPM state is a file on the host anyway. -->
+        <RunSynchronousCommand wcm:action="add">
+          <Order>1</Order>
+          <Path>reg add HKLM\SYSTEM\CurrentControlSet\Control\BitLocker /v PreventDeviceEncryption /t REG_DWORD /d 1 /f</Path>
+        </RunSynchronousCommand>
+      </RunSynchronous>
+    </component>
+  </settings>
+  <settings pass="oobeSystem">
+    <component name="Microsoft-Windows-International-Core" {{ arch }}>
+      <InputLocale>{{ lab_win11_input_locale }}</InputLocale>
+      <SystemLocale>{{ lab_win11_user_locale }}</SystemLocale>
+      <UILanguage>{{ lab_win11_ui_language }}</UILanguage>
+      <UserLocale>{{ lab_win11_user_locale }}</UserLocale>
+    </component>
+    <component name="Microsoft-Windows-Shell-Setup" {{ arch }}>
+      <OOBE>
+        <HideEULAPage>true</HideEULAPage>
+        <HideOEMRegistrationScreen>true</HideOEMRegistrationScreen>
+        <HideOnlineAccountScreens>true</HideOnlineAccountScreens>
+        <HideWirelessSetupInOOBE>true</HideWirelessSetupInOOBE>
+        <HideLocalAccountScreen>true</HideLocalAccountScreen>
+        <ProtectYourPC>3</ProtectYourPC>
+      </OOBE>
+      <UserAccounts>
+        <LocalAccounts>
+          <LocalAccount wcm:action="add">
+            <Name>{{ id.user }}</Name>
+            <Group>Administrators</Group>
+            <Password><Value>{{ lookup('env', 'LAB_WIN11_PASSWORD') | e }}</Value><PlainText>true</PlainText></Password>
+          </LocalAccount>
+        </LocalAccounts>
+      </UserAccounts>
+      <AutoLogon>
+        <Enabled>true</Enabled>
+        <LogonCount>1</LogonCount>
+        <Username>{{ id.user }}</Username>
+        <Password><Value>{{ lookup('env', 'LAB_WIN11_PASSWORD') | e }}</Value><PlainText>true</PlainText></Password>
+      </AutoLogon>
+      <FirstLogonCommands>
+        <SynchronousCommand wcm:action="add">
+          <Order>1</Order>
+          <CommandLine>cmd /c for %d in (D E F G H I) do @if exist %d:\firstlogon.ps1 powershell -NoProfile -ExecutionPolicy Bypass -File %d:\firstlogon.ps1</CommandLine>
+        </SynchronousCommand>
+      </FirstLogonCommands>
+    </component>
+  </settings>
+</unattend>

@@ -1,0 +1,24 @@
+# Runs on the Proxmox host as root. The VM exists (tofu/stacks/lab-win11).
+- name: Current VM config
+  ansible.builtin.command: qm config {{ lab_win11.vmid }}
+  register: cfg
+  changed_when: false
+
+# Only root@pam may set args, so this is here and not in tofu. vmgenid off: its ACPI
+# device ("QEMUVGID") only exists in VMs.
+- name: Hide the hypervisor and set the hardware identity
+  ansible.builtin.command:
+    argv: [qm, set, "{{ lab_win11.vmid }}", --args, "{{ lab_win11_args }}", --vmgenid, "0"]
+  when: >-
+    ('args: ' ~ lab_win11_args) not in cfg.stdout_lines or
+    'vmgenid: 0' not in cfg.stdout_lines
+  notify: restart lab-win11
+
+- name: Installed already?
+  ansible.builtin.stat:
+    path: "{{ lab_win11_marker }}"
+  register: marker
+
+- name: Unattended install
+  ansible.builtin.include_tasks: install.yml
+  when: not marker.stat.exists

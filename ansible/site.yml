@@ -12,3 +12,9 @@
   roles: [debian_base]
 
 # Service plays go below, one per service (see docs/conventions.md).
+
+- name: Stealth Windows 11 VM (lab net), set up from the Proxmox host
+  hosts: proxmox
+  gather_facts: false
+  roles: [lab_win11]
+  tags: [lab-win11]

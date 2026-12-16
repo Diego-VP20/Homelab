@@ -1,0 +1,44 @@
+# Stealth Windows 11 VM (docs/lab-win11.md). Host data and identity: group_vars/all/hosts.yml.
+lab_win11: "{{ homelab_hosts['lab-win11'] }}"
+lab_win11_net: "{{ homelab_networks[lab_win11.net] }}"
+
+# Install media, only needed for the first install. D.'s own Enterprise ISO, on the machine
+# that runs Ansible (never in the repo). Override: -e lab_win11_iso=/path/to.iso
+lab_win11_iso: "{{ lookup('env', 'LAB_WIN11_ISO') | default('', true) }}"
+lab_win11_iso_sha256: "" # filled in once the ISO is known; the copy is checked against it
+# Microsoft's normal multi-edition ISO has no Enterprise image: install Pro with its public
+# generic key, then D.'s Enterprise key upgrades the edition (firstlogon.ps1). With a real
+# Enterprise ISO use "Windows 11 Enterprise" and its public KMS key NPPR9-FWDCX-D2C8J-H872K-2YT43.
+lab_win11_image: Windows 11 Pro # /IMAGE/NAME inside install.wim
+lab_win11_setup_key: VK7JG-NPHTM-C97JM-9MPGT-3V66T
+# D.'s own key: a local file, never in the repo (moves between machines with homelab-usb.sh).
+lab_win11_key_file: "{{ lookup('env', 'HOME') }}/homelab/.secrets/win11-enterprise.key"
+
+# Locale: English UI, Swiss German keyboard and formats, Zurich time.
+lab_win11_ui_language: en-US
+lab_win11_user_locale: de-CH
+lab_win11_input_locale: "0807:00000807"
+lab_win11_timezone: W. Europe Standard Time
+
+# Remote access (RDP, SSH with keys from main.yml) only from the admin VPN.
+lab_win11_admin_from: 10.99.0.0/24
+
+# Marker that the unattended install is done; delete it (and the VM's disk) to reinstall.
+lab_win11_marker: /var/lib/homelab/lab-win11-{{ lab_win11.vmid }}.installed
+
+# Root-only QEMU args: hide the hypervisor and present a Dell Precision 7920 Tower.
+# SMBIOS type 1 is set by tofu (smbios block); these add types 0, 2, 3, 4 and 17, the ACPI
+# OEM IDs, the SATA SSD's model/serial/firmware and a Dell subsystem ID on the NIC.
+lab_win11_args: >-
+  -cpu host,-hypervisor,kvm=off,-cet-ibt,-cet-ss
+  -machine x-oem-id=DELL,x-oem-table-id=CBX3
+  -smbios 'type=0,vendor=Dell Inc.,version={{ lab_win11.identity.bios_version }},date={{ lab_win11.identity.bios_date }},release={{ lab_win11.identity.bios_version.split('.')[:2] | join('.') }},uefi=on'
+  -smbios 'type=2,manufacturer=Dell Inc.,product=060K5C,version=A06,serial={{ lab_win11.identity.board_serial }}'
+  -smbios 'type=3,manufacturer=Dell Inc.,serial={{ lab_win11.identity.service_tag }}'
+  -smbios 'type=4,sock_pfx=CPU,manufacturer=Intel(R) Corporation,version=Intel(R) Xeon(R) Gold 6128 CPU @ 3.40GHz,max-speed=3700,current-speed=3400'
+  -smbios 'type=17,loc_pfx=DIMM,bank=CPU1,manufacturer=Samsung,part={{ lab_win11.identity.dimm_part }},serial={{ lab_win11.identity.dimm_serial }},speed=2666'
+  -set 'device.sata0.model={{ lab_win11.identity.disk_model }}'
+  -set device.sata0.serial={{ lab_win11.identity.disk_serial }}
+  -set device.sata0.ver={{ lab_win11.identity.disk_firmware }}
+  -set device.net0.subsys_ven=0x1028
+  -set device.net0.subsys=0x073a
