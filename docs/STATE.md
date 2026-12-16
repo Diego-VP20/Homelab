@@ -24,7 +24,7 @@ The target design is in [conventions](conventions.md). No secrets here.
 - API user `terraform@pve`, token `iac`, role `HomelabIaC` (least privilege).
 - Images: Debian 13 cloud image (`local:import/…`, `tofu/stacks/base`) and the Debian 13 LXC template.
 - VMs: 101 `opnsense` (firewall/router for vmbr1 and vmbr2). 111 `ca` (step-ca, see [pki](pki.md)). 113 `bastion` (SSH jump host, key + TOTP, see [bastion](bastion.md)). The lab net (stealth Windows 11 VM, later) gets internet only.
-- 145 `mail` (10.10.10.45): Postfix + Dovecot, internal only, users from AD. Not deployed yet (waits for dc01). See [mail](mail.md).
+- 145 `mail` (10.10.10.45): Postfix + Dovecot, internal only, users from AD, submission 587 + IMAPS 993. Self-signed certificate until the firewall serves its DNS record, then step-ca. See [mail](mail.md).
 
 ## Internal CA (`ansible/roles/ca`)
 
