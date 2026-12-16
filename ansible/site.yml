@@ -7,8 +7,7 @@
   gather_facts: false
   roles: [opnsense]
 
-# Before the other Debian VMs: they are reached through it, and its list of jump targets
-# must already include new hosts.
+# Before the other Debian VMs: they are reached through it.
 - name: SSH bastion
   hosts: bastions
   roles: [debian_base, ca_trust, bastion]

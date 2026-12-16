@@ -14,7 +14,8 @@ D.'s device ── WireGuard 10.99.0.0/24 ── OPNsense ── SSH :22 ── 
   server is blocked and logged (rules 398/399). Other ports (HTTPS, RDP, WinRM) are unchanged.
 - The home LAN can't reach the bastion at all: connect the WireGuard tunnel first.
 - Login is user `admin` with the admin SSH key **and** a TOTP code. No passwords.
-- The bastion only forwards to port 22 of the servers-net hosts in `hosts.yml`. Agent
+- The bastion only forwards to port 22 on the servers net (any host, also ones not merged yet;
+  the firewall's own SSH excluded). Agent
   forwarding, X11, tunnels and other ports are off. Your key never leaves your machine:
   ProxyJump authenticates to the target end to end through the bastion.
 
@@ -66,7 +67,8 @@ D.'s device ── WireGuard 10.99.0.0/24 ── OPNsense ── SSH :22 ── 
 On the bastion (the journal is kept across reboots, max 500 MB):
 
 - Logins: `journalctl -u ssh` shows the key fingerprint and the TOTP step of each login.
-- Jumps: `journalctl -k -g bastion-jump` shows every connection to a server (target IP).
+- Jumps: `journalctl -k -g bastion-jump` shows every connection to a server (target IP);
+  refused targets show as `bastion-deny`.
 - Dropped traffic: `journalctl -k -g bastion-drop`.
 
 The SSH sessions on the targets are end-to-end encrypted, so the bastion logs who connected
@@ -75,7 +77,6 @@ where and when, not what was typed (that would need a recording proxy, see B9 in
 
 ## Adding a service
 
-Nothing to do here: a new host in `hosts.yml` on the servers net becomes a jump target on the
-next `make deploy` (the bastion play runs before the other Debian VMs). If a service needs
+Nothing to do here: every address on the servers net is a jump target. If a service needs
 the bastion to accept another port (e.g. a metrics exporter for monitoring), add it to
 `roles/bastion/templates/nftables.conf.j2`.

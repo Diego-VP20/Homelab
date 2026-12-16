@@ -14,9 +14,10 @@ ClientAliveCountMax 2
 # Key fingerprint of every login in the journal.
 LogLevel VERBOSE
 
-# Jump only: plain TCP to SSH on the servers, nothing else.
+# Jump only: plain TCP to port 22, nothing else. Which addresses is enforced by nftables
+# (servers net only, by resolved IP), so hosts from any branch or name form work.
 AllowTcpForwarding local
-PermitOpen {% for t in bastion_targets %}{{ t.value.ip }}:22 {{ t.key }}:22 {{ t.key }}.{{ domain }}:22 {% else %}none{% endfor %}
+PermitOpen *:22
 
 AllowAgentForwarding no
 AllowStreamLocalForwarding no
