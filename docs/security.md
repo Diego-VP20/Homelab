@@ -49,3 +49,31 @@ OPNsense 26.7 and Proxmox VE 9.3.1.
 | O14 | No QEMU guest agent on the firewall. | Proxmox can't freeze/shutdown cleanly via agent. | On purpose: the agent would let the host run commands inside the firewall. ACPI shutdown works. | accepted |
 | O15 | Config drift from web UI edits. | Undocumented rules that the next deploy silently removes. | Managed parts are owned by the repo (documented); OPNsense keeps a backup before every change. | [opnsense.md](opnsense.md#how-it-is-managed) |
 | O16 | Web UI root login without a second factor. | Stolen password = firewall. | **D.**: System → Access → Users → root → OTP seed (TOTP), then set the auth server to "Local + Timebased One Time Password". | manual |
+
+## Mail
+
+Scope: Postfix + Dovecot on `mail` ([design](mail.md)), internal only. Checked on 2026-12-16
+against Debian 13 packages Postfix 3.10.13-0+deb13u1 and Dovecot 2.4.1+dfsg1-6+deb13u7.
+
+| # | Finding | Risk | Fix | Where |
+| --- | --- | --- | --- | --- |
+| M1 | Open relay (classic Postfix misconfiguration: wide `mynetworks`, permissive relay rules). | Anyone on the net sends mail as anyone, anywhere. | `mynetworks` = localhost only, `reject_unauth_destination` first in every relay rule, port 25 bound to 127.0.0.1, submission needs AD login. | `main.cf.j2`, `tasks/main.yml` (master.cf) |
+| M2 | A compromised service or the mail server sends mail to the internet (spam, data exfiltration, home IP blacklisted). | Abuse of D.'s residential IP. | Three layers: Postfix has no relayhost and `default_transport = error`; Proxmox VM firewall rejects outbound TCP 25/465/587; OPNsense blocks TCP 25/465/587 from the whole servers net to the internet. | `main.cf.j2`, `tofu/stacks/mail`, `managed.xml.j2` rules 212–214 |
+| M3 | Cleartext passwords (IMAP 143, SMTP AUTH without TLS). | AD passwords sniffed on the servers net or VPN. | IMAP 143 off, IMAPS only; `ssl = required`, `auth_allow_cleartext = no`; Postfix `smtpd_tls_auth_only`, submission `smtpd_tls_security_level = encrypt`; TLS 1.2+ only, high ciphers. | `dovecot.conf.j2`, `main.cf.j2` |
+| M4 | Internal sender spoofing (a service sends as `d@` or as another service). | Phishing inside the lab, misleading alerts. | `reject_sender_login_mismatch`: a login may only use its own address (and `+tag`) or an explicit alias. | `sender_login.pcre.j2`, master.cf submission |
+| M5 | Password guessing against AD through IMAP/SMTP AUTH. | AD account takeover. | Only reachable from servers + VPN; passwords checked by binding as the user, so AD lockout/expiry apply; Dovecot `auth_failure_delay`, Postfix `smtpd_client_auth_rate_limit`. Accepted: AD lockout can be used to lock `d` out from a compromised server. | `dovecot.conf.j2`, `main.cf.j2`, dc01 policy |
+| M6 | LDAP lookups in cleartext or to a fake DC; lookup password readable. | Stolen bind password, forged users. | LDAPS only (dc01 enforces signing + channel binding), certificate verified against the AD root CA (`ssl_client_require_valid_cert = yes`). `svc-mail` is a read-only account outside `Mail Users`; its password sits in a root-only 0600 file, `no_log` in Ansible. | `dovecot.conf.j2`, `tasks/main.yml` |
+| M7 | Dovecot 2.4 LDAP/SQL filter injection when `auth_username_chars` is empty (CVE-2026-24031, CVE-2026-27860, 2.4 regressions). | Login as another user / filter bypass. | `auth_username_chars` left at its safe default (no `*()\`), documented in the config. | `dovecot.conf.j2` |
+| M8 | Other Dovecot 2.4 advisories in 2026: passwd-file path traversal (CVE-2026-0394), managesieve memory exhaustion (CVE-2026-27858), XCLIENT auth skip in the submission service (CVE-2026-4200), IMAP COMPRESS/THREAD DoS (CVE-2026-73209, CVE-2026-40017). | Pre-auth crash or bypass. | Smallest surface: only `imap` + `lmtp`, no passwd-file passdb, no managesieve/sieve/pop3, no Dovecot submission service, `login_trusted_networks` empty. Debian backports fixes (DSA-6526-1) and unattended-upgrades installs them daily. Remaining DoS risk accepted (reachable from servers + VPN only). | `dovecot.conf.j2`, `debian_base` |
+| M9 | Postfix 3.10 over-read with `rbl_reply_maps` (CVE-2026-43964). | smtpd crash. | Fixed in Debian 3.10.12+ (we get 3.10.13); no RBLs configured anyway. | packages |
+| M10 | Every AD account gets a mailbox / disabled accounts keep access. | Mail for accounts that shouldn't have it. | Users must be in `Mail Users` (nested allowed) and not disabled; LMTP refuses anyone else. | `dovecot.conf.j2` |
+| M11 | Self-signed certificate until step-ca exists. | MITM inside the servers net; clients taught to click through. | Temporary. With `homelab_acme_directory` set the role switches to step-ca (ACME, 7-day leaves, renewed 3 days early). | `tasks/main.yml` |
+| M12 | User enumeration (VRFY, RCPT probing). | Learn AD logins. | `disable_vrfy_command`; port 25 not reachable from other hosts; on 587 only logged-in clients get to RCPT. | `main.cf.j2` |
+| M13 | The VM attacks neighbours or spoofs addresses after a compromise. | Lateral movement. | Proxmox VM firewall: inbound DROP except the needed ports, IP filter + MAC filter on. | `tofu/stacks/mail` |
+| M14 | Disk fills from a runaway sender (alert storm). | Mail and logs stop. | 25 MiB message limit; Postfix refuses mail when the queue file system runs low. Accepted: no quotas yet. | `main.cf.j2` |
+| M15 | No backups (homelab decision). | Mail lost with the disk. | Accepted. Mail here is notifications, not records. | accepted |
+
+Not done, on purpose:
+- No spam/virus filtering (postscreen, rspamd, ClamAV) and no SPF/DKIM/DMARC/MTA-STS: no mail
+  arrives from or goes to the internet.
+- No webmail. Mail is read with an IMAP client over the VPN (or Nextcloud Mail).
