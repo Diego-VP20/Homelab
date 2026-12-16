@@ -77,14 +77,13 @@ Then the normal run updates to the latest patch and installs the Caddy plugin.
    service runs its own host firewall, allow its port from 10.10.10.1.
 
 Notes for services:
-- The proxy terminates TLS. Prefer plain `http://` backends; `https://` backends work, but
-  their certificate is not verified until step-ca exists.
+- The proxy terminates TLS. Prefer plain `http://` backends. `https://` backends are
+  verified against the homelab root, with the backend's `<host>.corp.dvpdev.me` (from its IP
+  in `hosts.yml`) as server name; see [pki](pki.md).
 - The proxy talks to backends from 10.10.10.1. Services that need the client's address get it
   from `X-Forwarded-For` (trust 10.10.10.1 only).
-- Certificates: Caddy's own local CA signs every name for now. Trust its root on your devices:
-  `ssh root@192.168.0.4 cat /var/db/caddy/data/caddy/pki/authorities/local/root.crt`.
-  Once step-ca runs (10.10.10.11), `templates/homelab.global.j2` switches to its ACME
-  directory (`acme_ca` + `acme_ca_root`) and devices trust the step-ca root instead.
+- Certificates: Caddy gets them from step-ca over ACME (`templates/homelab.global.j2`:
+  `acme_ca` + `acme_ca_root`). Devices trust the homelab root ([pki](pki.md#trusting-the-root-on-your-devices)).
 - Anything that isn't HTTP(S) (SSH, RDP, databases) goes over the admin VPN, not the proxy.
 
 ## DNS
