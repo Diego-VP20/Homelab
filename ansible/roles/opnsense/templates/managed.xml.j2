@@ -159,6 +159,10 @@
 {{ rule(203, 'lan', 'pass', 'Servers: ping the firewall', 'lan', '(self)', 'ICMP') }}
 {{ rule(210, 'lan', 'block', 'Servers: nothing else on the firewall', 'any', '(self)', log=1) }}
 {{ rule(211, 'lan', 'block', 'Servers: never home LAN, lab or VPN', 'any', 'PRIVATE_NETS', log=1) }}
+{# Mail is internal only (docs/mail.md): no server may send SMTP to the internet. #}
+{{ rule(212, 'lan', 'block', 'Servers: no SMTP to the internet', 'any', 'any', 'TCP', '25', log=1) }}
+{{ rule(213, 'lan', 'block', 'Servers: no SMTPS to the internet', 'any', 'any', 'TCP', '465', log=1) }}
+{{ rule(214, 'lan', 'block', 'Servers: no mail submission to the internet', 'any', 'any', 'TCP', '587', log=1) }}
 {{ rule(220, 'lan', 'pass', 'Servers: internet', 'lan', 'any') }}
 {# Lab (isolated Windows VM): DNS and internet, nothing private, not even the proxy. #}
 {{ rule(300, 'opt1', 'pass', 'Lab: DNS on the firewall', 'opt1', '(self)', 'TCP/UDP', '53') }}
