@@ -9,9 +9,9 @@ locals {
   data    = yamldecode(file("${path.module}/../../../ansible/group_vars/all/hosts.yml"))
   host    = local.data.homelab_hosts.mail
   servers = local.data.homelab_networks.servers.cidr
-  vpn     = "10.99.0.0/24"                 # admin WireGuard on OPNsense (docs/opnsense.md)
-  ca      = local.data.homelab_hosts.ca.ip # step-ca, ACME http-01
-  bastion = "10.10.10.13"                  # SSH bastion (docs/conventions.md)
+  vpn     = "10.99.0.0/24"                      # admin WireGuard on OPNsense (docs/opnsense.md)
+  ca      = local.data.homelab_hosts.ca.ip      # step-ca, ACME http-01
+  bastion = local.data.homelab_hosts.bastion.ip # SSH jump host (docs/bastion.md)
 }
 
 resource "proxmox_virtual_environment_firewall_options" "mail" {
@@ -74,8 +74,8 @@ resource "proxmox_virtual_environment_firewall_rules" "mail" {
     action  = "ACCEPT"
     proto   = "tcp"
     dport   = "22"
-    source  = "${local.bastion},${local.vpn}"
-    comment = "SSH/Ansible through the bastion (or the admin VPN)"
+    source  = local.bastion
+    comment = "SSH/Ansible only through the bastion"
   }
   rule {
     type    = "in"

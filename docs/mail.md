@@ -65,7 +65,7 @@ Maildir under `/var/vmail/<login>/Maildir`, owned by the `vmail` user (uid 5000)
 ## Network rules
 
 - Proxmox VM firewall (`tofu/stacks/mail`): inbound DROP except 587/993 and ping from servers +
-  VPN, SSH from the VPN, 80 from step-ca. Outbound TCP 25/465/587 rejected. IP and MAC
+  VPN, SSH from the bastion only, 80 from step-ca. Outbound TCP 25/465/587 rejected. IP and MAC
   filter on (the VM can't spoof addresses).
 - OPNsense: rules 212–214 block TCP 25/465/587 from the whole servers net to the internet.
 - Postfix: no relayhost, `default_transport = error`, so even a misconfiguration can't send out.
@@ -86,7 +86,7 @@ owned by the repo).
 ## Checks
 
 ```bash
-# on mail (ssh admin@10.10.10.45)
+# on mail (ssh mail, through the bastion: run `ssh bastion` first)
 sudo doveadm user d                      # AD lookup works, d is in Mail Users
 sudo doveadm auth test d                 # password check against AD
 printf 'Subject: test\n\nhi\n' | sudo sendmail d   # local delivery
