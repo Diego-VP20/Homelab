@@ -1,0 +1,170 @@
+# Internal-only mail server (docs/mail.md). Findings this role fixes: docs/security.md#mail.
+- name: Inputs from AD are there
+  ansible.builtin.assert:
+    that:
+      - mail_ldap_bind_password | length > 0
+      - lookup('ansible.builtin.fileglob', mail_ldap_ca_file) | length > 0
+    fail_msg: >-
+      Needs MAIL_LDAP_BIND_PASSWORD in secrets.sops.yaml and the AD root CA at
+      {{ mail_ldap_ca_file }} (both from the dc01 role).
+
+- name: Postfix installs without its setup questions (we write main.cf)
+  ansible.builtin.debconf:
+    name: postfix
+    question: postfix/main_mailer_type
+    value: No configuration
+    vtype: select
+
+- name: Packages
+  ansible.builtin.apt:
+    name: [postfix, postfix-pcre, dovecot-imapd, dovecot-lmtpd, dovecot-ldap]
+    update_cache: true
+
+- name: vmail group
+  ansible.builtin.group:
+    name: vmail
+    gid: "{{ mail_vmail_uid }}"
+    system: true
+
+- name: vmail user (owns every mailbox, no login)
+  ansible.builtin.user:
+    name: vmail
+    uid: "{{ mail_vmail_uid }}"
+    group: vmail
+    home: /var/vmail
+    create_home: false
+    shell: /usr/sbin/nologin
+    system: true
+
+- name: Mailbox root
+  ansible.builtin.file:
+    path: /var/vmail
+    state: directory
+    owner: vmail
+    group: vmail
+    mode: "0700"
+
+- name: AD root CA (verifies dc01's LDAPS certificate)
+  ansible.builtin.copy:
+    src: "{{ mail_ldap_ca_file }}"
+    dest: /etc/dovecot/ad-root-ca.crt
+    mode: "0644"
+  notify: restart dovecot
+
+# --- TLS -----------------------------------------------------------------------------------
+- name: Self-signed certificate (until step-ca's ACME directory exists)
+  when: not mail_acme_directory
+  block:
+    - name: Certificate folder
+      ansible.builtin.file:
+        path: /etc/ssl/mail
+        state: directory
+        mode: "0700"
+
+    - name: Self-signed certificate
+      ansible.builtin.command: >-
+        openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 825
+        -subj /CN={{ mail_fqdn }} -addext subjectAltName=DNS:{{ mail_fqdn }}
+        -keyout {{ mail_tls_key }} -out {{ mail_tls_cert }}
+      args:
+        creates: "{{ mail_tls_cert }}"
+      notify: [restart postfix, restart dovecot]
+
+- name: Certificate from step-ca (ACME http-01, renewed by certbot.timer)
+  when: mail_acme_directory | length > 0
+  block:
+    - name: certbot
+      ansible.builtin.apt:
+        name: certbot
+
+    # step-ca's root must be in the system bundle (ca_trust role) for certbot to trust it.
+    - name: Request the certificate
+      ansible.builtin.command: >-
+        certbot certonly --standalone --non-interactive --agree-tos
+        --register-unsafely-without-email --server {{ mail_acme_directory }}
+        -d {{ mail_fqdn }} --key-type ecdsa
+        --deploy-hook "systemctl reload postfix dovecot"
+      args:
+        creates: "{{ mail_tls_cert }}"
+      notify: [restart postfix, restart dovecot]
+
+    - name: Renew 3 days before expiry (step-ca leaves last 7 days)
+      ansible.builtin.lineinfile:
+        path: "/etc/letsencrypt/renewal/{{ mail_fqdn }}.conf"
+        regexp: '^#?\s*renew_before_expiry'
+        line: renew_before_expiry = 3 days
+
+# --- Postfix -------------------------------------------------------------------------------
+- name: Postfix main.cf
+  ansible.builtin.template:
+    src: main.cf.j2
+    dest: /etc/postfix/main.cf
+    mode: "0644"
+  notify: restart postfix
+
+- name: Which login may use which From address
+  ansible.builtin.template:
+    src: sender_login.pcre.j2
+    dest: /etc/postfix/sender_login.pcre
+    mode: "0644"
+  notify: restart postfix
+
+- name: SMTP on port 25 only for this host itself (cron, local tools)
+  ansible.builtin.lineinfile:
+    path: /etc/postfix/master.cf
+    regexp: '^(127\.0\.0\.1:)?smtp\s+inet\s'
+    line: "127.0.0.1:smtp inet n       -       y       -       -       smtpd"
+  notify: restart postfix
+
+- name: Submission on 587 (STARTTLS required, AD login required)
+  ansible.builtin.blockinfile:
+    path: /etc/postfix/master.cf
+    marker: "# {mark} homelab submission (Ansible)"
+    block: |
+      submission inet n       -       y       -       -       smtpd
+        -o syslog_name=postfix/submission
+        -o smtpd_tls_security_level=encrypt
+        -o smtpd_sasl_auth_enable=yes
+        -o smtpd_client_restrictions=permit_sasl_authenticated,reject
+        -o smtpd_sender_restrictions=reject_sender_login_mismatch,permit_sasl_authenticated,reject
+        -o smtpd_relay_restrictions=reject_unauth_destination,permit_sasl_authenticated,reject
+  notify: restart postfix
+
+- name: root and postmaster mail go to {{ mail_postmaster }}
+  ansible.builtin.lineinfile:
+    path: /etc/aliases
+    regexp: '^root:'
+    line: "root: {{ mail_postmaster }}"
+  notify: newaliases
+
+- name: Postfix configuration is valid
+  ansible.builtin.command: postfix check
+  changed_when: false
+
+# --- Dovecot -------------------------------------------------------------------------------
+- name: LDAP lookup password (root only)
+  ansible.builtin.copy:
+    dest: /etc/dovecot/ldap-secret.conf
+    content: |
+      # Managed by Ansible (mail). svc-mail: read-only lookups, see mail_ldap_bind_dn.
+      ldap_auth_dn_password = {{ mail_ldap_bind_password }}
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+  notify: restart dovecot
+
+- name: Dovecot configuration (replaces Debian's conf.d layout)
+  ansible.builtin.template:
+    src: dovecot.conf.j2
+    dest: /etc/dovecot/dovecot.conf
+    mode: "0644"
+    validate: doveconf -n -c %s
+  notify: restart dovecot
+
+- name: Services running
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    state: started
+    enabled: true
+  loop: [postfix, dovecot]

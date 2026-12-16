@@ -1,0 +1,33 @@
+# Internal-only mail: Postfix (submission) + Dovecot (IMAPS, LMTP), users from AD.
+# Design and security notes: docs/mail.md, docs/security.md#mail.
+mail_fqdn: "mail.{{ domain }}"
+
+# AD over LDAPS only (dc01 enforces LDAP signing + channel binding; 389 is refused).
+mail_ldap_uri: "ldaps://dc01.{{ domain }}"
+mail_ldap_base: OU=Homelab,DC=corp,DC=dvpdev,DC=me
+mail_ldap_bind_dn: CN=svc-mail,OU=Service Accounts,OU=Homelab,DC=corp,DC=dvpdev,DC=me
+mail_ldap_bind_password: "{{ lookup('env', 'MAIL_LDAP_BIND_PASSWORD') }}"
+# Only (direct or nested) members get a mailbox and may log in.
+mail_ldap_group: CN=Mail Users,OU=Groups,OU=Homelab,DC=corp,DC=dvpdev,DC=me
+mail_ldap_ca_file: "{{ playbook_dir }}/files/pki/ad-root-ca.crt"
+
+# Who gets root/postmaster mail (an AD login in Mail Users).
+mail_postmaster: d
+
+# Extra From addresses a login may use (local part -> AD login). Every login may always
+# send as <login>@{{ domain }} (and <login>+tag@).
+mail_sender_aliases:
+  gitlab: svc-gitlab
+  grafana: svc-grafana
+  nextcloud: svc-nextcloud
+
+mail_message_size_limit: 26214400 # 25 MiB
+
+# TLS. Until step-ca's ACME directory exists (homelab_acme_directory, group_vars/all/pki.yml),
+# a self-signed certificate is used; then certbot gets and renews one from step-ca.
+mail_acme_directory: "{{ homelab_acme_directory | default('') }}"
+mail_tls_cert: "{{ ('/etc/letsencrypt/live/' ~ mail_fqdn ~ '/fullchain.pem') if mail_acme_directory else '/etc/ssl/mail/self-signed.crt' }}"
+mail_tls_key: "{{ ('/etc/letsencrypt/live/' ~ mail_fqdn ~ '/privkey.pem') if mail_acme_directory else '/etc/ssl/mail/self-signed.key' }}"
+
+# Single system user owning every mailbox (Dovecot rejects uids below first_valid_uid=500).
+mail_vmail_uid: 5000

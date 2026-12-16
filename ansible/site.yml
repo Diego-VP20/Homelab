@@ -12,3 +12,7 @@
   roles: [debian_base]
 
 # Service plays go below, one per service (see docs/conventions.md).
+
+- name: Mail (Postfix + Dovecot, internal only)
+  hosts: mail
+  roles: [mail]
