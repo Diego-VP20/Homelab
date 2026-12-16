@@ -1,0 +1,23 @@
+# Addresses come from group_vars/all/hosts.yml (homelab_hosts.opnsense, homelab_networks).
+opnsense: "{{ homelab_hosts.opnsense }}"
+
+# Who may reach the firewall's SSH (keys only) and web UI on the WAN address. "wan" is
+# OPNsense's name for the WAN subnet, i.e. the home LAN, like the Proxmox host's UI.
+opnsense_mgmt_sources: wan
+opnsense_gui_port: 8443 # 80/443 belong to the reverse proxy
+
+# Admin WireGuard (see docs/opnsense.md). Peer private keys never leave D.'s devices
+# (client configs in ~/homelab/.secrets/wireguard/). Add a peer: new keypair, next free IP.
+opnsense_wg_port: 51820
+opnsense_wg_net: 10.99.0.0/24
+opnsense_wg_address: 10.99.0.1/24
+opnsense_wg_public_key: 1GBFNGE/cpHkoGKFv/Mon9lyUwUmWKBrjfV5pDW+EXI=
+opnsense_wg_peers:
+  - name: d-windows # Windows PC (also covers WSL)
+    ip: 10.99.0.2
+    public_key: mLjwkq+GIId8+EURkUsXa/Ao1+aH9Bwy1iwxSG8xmiM=
+  - name: d-debian # Debian desktop
+    ip: 10.99.0.3
+    public_key: KGGC0nmMu2SATn7AlKvVBA78R9tKnn5BR/Py+Po112o=
+
+opnsense_plugins: [os-caddy]

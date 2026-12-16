@@ -1,0 +1,94 @@
+# First boot, run on the Proxmox host as root. The VM (tofu/stacks/opnsense) exists, stopped,
+# with an empty disk. We write the verified nano image onto it and boot it with our config
+# on a CD, answering OPNsense's config importer on the serial console.
+# Safety: the WAN NIC (home LAN) stays unplugged until the console shows our config booted.
+# Without it, a failed import would boot the defaults: a DHCP server on the home LAN.
+# Re-running after a failure starts over (the disk is overwritten); the marker file in
+# /var/lib/homelab is what makes this run only once.
+- name: Bootstrap files
+  delegate_to: pve
+  vars:
+    dir: /root/opnsense-bootstrap
+    vm: "{{ opnsense.vmid }}"
+  block:
+    - name: Folder (contains secrets until the end)
+      ansible.builtin.file:
+        path: "{{ dir }}/iso/conf"
+        state: directory
+        mode: "0700"
+
+    - name: Nano image, checked against the signed checksum (see hosts.yml)
+      ansible.builtin.get_url:
+        url: "{{ opnsense_image.url }}"
+        dest: "{{ dir }}/nano.img.bz2"
+        checksum: sha256:{{ opnsense_image.sha256 }}
+        mode: "0600"
+
+    - name: Managed parts of the config
+      ansible.builtin.template:
+        src: managed.xml.j2
+        dest: "{{ dir }}/managed.xml"
+        mode: "0600"
+
+    - name: Merge script
+      ansible.builtin.copy:
+        src: merge_config.py
+        dest: "{{ dir }}/merge_config.py"
+        mode: "0700"
+
+    - name: Default config of this release
+      ansible.builtin.copy:
+        src: config.xml.sample
+        dest: "{{ dir }}/config.xml.sample"
+        mode: "0600"
+
+    - name: Bootstrap config = defaults + managed parts
+      ansible.builtin.command: python3 {{ dir }}/merge_config.py {{ dir }}/config.xml.sample {{ dir }}/managed.xml {{ dir }}/iso/conf/config.xml
+
+    - name: Config CD
+      ansible.builtin.shell: |
+        set -e
+        iso=/var/lib/vz/template/iso/opnsense-bootstrap.iso
+        genisoimage -quiet -R -J -o "$iso" {{ dir }}/iso
+        chmod 600 "$iso"
+
+    - name: Image onto the VM disk, CD in, WAN unplugged
+      ansible.builtin.shell: |
+        set -e
+        qm stop {{ vm }} >/dev/null 2>&1 || true
+        bzcat {{ dir }}/nano.img.bz2 | dd of="$(pvesm path local-zfs:vm-{{ vm }}-disk-0)" bs=4M conv=sparse status=none
+        qm set {{ vm }} --ide2 local:iso/opnsense-bootstrap.iso,media=cdrom >/dev/null
+        net0=$(qm config {{ vm }} | sed -n 's/^net0: //p' | sed 's/,link_down=1//')
+        qm set {{ vm }} --net0 "$net0,link_down=1" >/dev/null
+
+    - name: Boot and import the config (serial console, up to 15 min)
+      ansible.builtin.script: >-
+        bootstrap_console.py {{ vm }} cd0 '{{ "opnsense." ~ domain }}' {{ dir }}/console.log
+      register: console
+
+    - name: Plug in the WAN NIC
+      ansible.builtin.shell: |
+        net0=$(qm config {{ vm }} | sed -n 's/^net0: //p' | sed 's/,link_down=1//')
+        qm set {{ vm }} --net0 "$net0" >/dev/null
+
+- name: Wait for SSH on the WAN address
+  ansible.builtin.wait_for:
+    host: "{{ opnsense.wan_ip }}"
+    port: 22
+    timeout: 300
+  delegate_to: localhost
+
+- name: Trust the new firewall's SSH host key (replaces the one of an earlier build)
+  ansible.builtin.shell: |
+    ssh-keygen -R {{ opnsense.wan_ip }} >/dev/null 2>&1 || true
+    ssh-keyscan -t ed25519 {{ opnsense.wan_ip }} 2>/dev/null >> ~/.ssh/known_hosts
+  delegate_to: localhost
+
+- name: Clean up (CD out, secrets gone) and mark as bootstrapped
+  delegate_to: pve
+  ansible.builtin.shell: |
+    set -e
+    qm set {{ opnsense.vmid }} --ide2 none,media=cdrom --boot order=scsi0 >/dev/null
+    rm -rf /root/opnsense-bootstrap /var/lib/vz/template/iso/opnsense-bootstrap.iso
+    mkdir -p /var/lib/homelab
+    date -Is > /var/lib/homelab/opnsense-{{ opnsense.vmid }}.bootstrapped

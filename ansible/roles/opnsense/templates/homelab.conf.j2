@@ -1,0 +1,13 @@
+# Managed by Ansible (roles/opnsense) from ansible/group_vars/all/proxy.yml.
+{% for r in homelab_proxy_routes %}
+
+{{ r.name }}.{{ domain }} {
+	reverse_proxy {{ r.backend }}{% if r.backend.startswith('https://') %} {
+		# ponytail: backend certs aren't verified until step-ca exists; then use tls_trust_pool
+		transport http {
+			tls_insecure_skip_verify
+		}
+	}{% endif %}
+
+}
+{% endfor %}

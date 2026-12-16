@@ -1,0 +1,13 @@
+- name: reload opnsense
+  ansible.builtin.shell: |
+    /usr/local/etc/rc.reload_all
+    configctl webgui restart
+    /usr/local/etc/rc.sshd
+  async: 300
+  poll: 5
+
+- name: reload caddy
+  ansible.builtin.shell: |
+    configctl template reload OPNsense/Caddy
+    caddy validate --config /usr/local/etc/caddy/Caddyfile --adapter caddyfile
+    configctl caddy restart

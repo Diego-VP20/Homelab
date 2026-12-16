@@ -2,6 +2,11 @@
   hosts: proxmox
   roles: [pve_host]
 
+- name: OPNsense (firewall, router, reverse proxy, WireGuard)
+  hosts: firewall
+  gather_facts: false
+  roles: [opnsense]
+
 - name: Debian VM baseline
   hosts: debian
   roles: [debian_base]
