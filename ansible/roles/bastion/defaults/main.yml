@@ -1,0 +1,15 @@
+# SSH bastion (docs/bastion.md, security findings B1-B12 in docs/security.md).
+# Who may connect: the admin WireGuard net only (home LAN can't reach the servers net).
+bastion_allowed_sources: ["{{ opnsense_wg_net | default('10.99.0.0/24') }}"]
+
+# Jump targets: SSH on every other host of the servers net, by IP, short name and FQDN
+# (sshd's PermitOpen matches the name the client asks for). Rebuilt on every deploy.
+bastion_targets: >-
+  {{ homelab_hosts | dict2items
+     | selectattr('value.net', 'equalto', 'servers')
+     | rejectattr('key', 'in', ['opnsense', inventory_hostname])
+     | list }}
+
+# Repeated failed logins from one address are refused for a while (sshd's built-in
+# PerSourcePenalties instead of fail2ban). The admin VPN is one address per device.
+bastion_penalties: authfail:30s min:15s max:30m

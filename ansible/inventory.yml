@@ -12,6 +12,11 @@ all:
           ansible_host: 192.168.0.4
           ansible_user: root
           ansible_python_interpreter: /usr/local/bin/python3
-    debian: # cloud-init VMs (user admin, sudo); reached over the admin WireGuard on OPNsense
+    debian: # cloud-init VMs (user admin, sudo); reached over the admin WireGuard on OPNsense,
+      # through the bastion (group_vars/debian.yml)
       hosts:
         ca:
+      children:
+        bastions:
+          hosts:
+            bastion:
