@@ -67,6 +67,13 @@
   when: plugins is changed
   notify: [reload opnsense, reload caddy]
 
+- name: Root CA for step-ca's ACME API and HTTPS backends (docs/pki.md)
+  ansible.builtin.copy:
+    dest: /usr/local/etc/caddy/homelab-root-ca.crt
+    content: "{{ homelab_ca_roots['homelab-root-ca'] }}"
+    mode: "0644"
+  notify: reload caddy
+
 - name: Reverse proxy routes and global options
   ansible.builtin.template:
     src: "{{ item }}.j2"
