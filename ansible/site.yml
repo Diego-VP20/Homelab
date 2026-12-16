@@ -1,3 +1,9 @@
 - name: Proxmox host
   hosts: proxmox
   roles: [pve_host]
+
+- name: Debian VM baseline
+  hosts: debian
+  roles: [debian_base]
+
+# Service plays go below, one per service (see docs/conventions.md).

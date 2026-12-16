@@ -1,0 +1,5 @@
+# Reverse-proxy routes on OPNsense (192.168.0.4 from home, 10.10.10.1 inside).
+# Each service adds its names here; the OPNsense role builds the proxy config from this list.
+#   - name: git                      # becomes git.corp.dvpdev.me
+#     backend: https://10.10.10.30   # scheme://ip:port of the service
+homelab_proxy_routes: []

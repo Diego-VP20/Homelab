@@ -1,13 +1,10 @@
+# Groups only. Addresses and sizes come from group_vars/all/hosts.yml.
 all:
-  vars:
-    ansible_user: root
   children:
     proxmox:
       hosts:
         pve:
           ansible_host: 192.168.0.3
-    containers:
-      vars:
-        # Containers are reached through the Proxmox host.
-        ansible_ssh_common_args: -o ProxyJump=root@192.168.0.3 -o StrictHostKeyChecking=accept-new
-      hosts: {} # add containers here, each with ansible_host and ct_id
+          ansible_user: root
+    debian: # cloud-init VMs (user admin, sudo); reached over the admin WireGuard on OPNsense
+      hosts: {}
