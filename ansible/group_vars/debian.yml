@@ -1,4 +1,11 @@
 ansible_user: admin
 ansible_become: true
 ansible_become_method: sudo
-ansible_ssh_common_args: -o StrictHostKeyChecking=accept-new
+# Every Debian VM is reached through the bastion (docs/bastion.md). The jump reuses the
+# bastion connection opened by `make bastion` (key + TOTP), so Ansible never has to answer
+# the TOTP prompt; BatchMode makes it fail fast instead of hanging when that is closed.
+ansible_ssh_common_args: >-
+  -o StrictHostKeyChecking=accept-new
+  -o ProxyCommand="ssh -W %h:%p -o BatchMode=yes -o ControlMaster=no
+  -o ControlPath=~/.ssh/homelab-bastion.sock -o StrictHostKeyChecking=accept-new
+  admin@{{ homelab_hosts.bastion.ip }}"

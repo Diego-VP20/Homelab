@@ -1,0 +1,27 @@
+# Managed by Ansible (roles/bastion). Loaded before 10-homelab.conf; sshd keeps the
+# first value it reads, so these win.
+# Login: the admin SSH key AND a TOTP code (pam_google_authenticator, no password).
+AuthenticationMethods publickey,keyboard-interactive
+KbdInteractiveAuthentication yes
+PasswordAuthentication no
+PermitRootLogin no
+AllowUsers admin
+MaxAuthTries 3
+LoginGraceTime 30
+PerSourcePenalties {{ bastion_penalties }}
+ClientAliveInterval 300
+ClientAliveCountMax 2
+# Key fingerprint of every login in the journal.
+LogLevel VERBOSE
+
+# Jump only: plain TCP to port 22, nothing else. Which addresses is enforced by nftables
+# (servers net only, by resolved IP), so hosts from any branch or name form work.
+AllowTcpForwarding local
+PermitOpen *:22
+
+AllowAgentForwarding no
+AllowStreamLocalForwarding no
+X11Forwarding no
+PermitTunnel no
+GatewayPorts no
+PermitUserEnvironment no

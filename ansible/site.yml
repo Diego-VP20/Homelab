@@ -7,8 +7,13 @@
   gather_facts: false
   roles: [opnsense]
 
+# Before the other Debian VMs: they are reached through it.
+- name: SSH bastion
+  hosts: bastions
+  roles: [debian_base, ca_trust, bastion]
+
 - name: Debian VM baseline
-  hosts: debian
+  hosts: debian:!bastions
   roles: [debian_base, ca_trust]
 
 # Service plays go below, one per service (see docs/conventions.md).

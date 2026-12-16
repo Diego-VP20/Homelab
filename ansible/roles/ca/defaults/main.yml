@@ -5,7 +5,7 @@ ca_ip: "{{ homelab_hosts[inventory_hostname].ip }}"
 # Who may use the ACME API (443) and SSH. The admin VPN (OPNsense WireGuard) reaches the
 # servers net without NAT; the bastion thread adds its address to ca_ssh_sources.
 ca_acme_sources: ["{{ homelab_networks.servers.cidr }}", 10.99.0.0/24]
-ca_ssh_sources: [10.99.0.0/24]
+ca_ssh_sources: ["{{ homelab_hosts.bastion.ip }}"] # SSH only through the bastion (docs/bastion.md)
 
 # Names step-ca may sign. Must stay inside the root's name constraints (see pki.md).
 ca_allowed_dns: ["*.{{ domain }}"]

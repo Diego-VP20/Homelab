@@ -1,0 +1,9 @@
+# SSH bastion (docs/bastion.md, security findings B1-B12 in docs/security.md).
+# Who may connect: the admin WireGuard net only (home LAN can't reach the servers net).
+bastion_allowed_sources: ["{{ opnsense_wg_net | default('10.99.0.0/24') }}"]
+
+# Repeated failed logins from one address are refused for a while (sshd's built-in
+# PerSourcePenalties instead of fail2ban). Kept short: every thread and terminal on one
+# device shares its VPN address, so a long penalty locks D. out too. Guessing the TOTP
+# still needs the SSH key first (publickey is checked before the code).
+bastion_penalties: authfail:5s min:15s max:2m
