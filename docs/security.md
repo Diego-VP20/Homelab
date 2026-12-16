@@ -11,7 +11,7 @@ Checked on 2026-12-16 against Proxmox VE 9.3.1.
 | 3 | API role `HomelabIaC` had `Sys.Modify`, `Sys.Console`, `Datastore.Allocate`, `Pool.Allocate`, `VM.Migrate`. | A leaked token could change host networking, open a host shell and manage storage. | Trimmed to VM/disk/image privileges. Image downloads use `Sys.AccessNetwork` instead of `Sys.Modify`. Role enforced on every deploy. | `pve_host/defaults/main.yml` |
 | 4 | Old token `tofu@pve!provider` (role `TofuProvisioner`) still valid, secret in `~/.config/homelab/secrets.env`. | A second, forgotten credential. | User and role deleted by Ansible. Delete the old secrets file. | `pve_host/tasks/security.yml` |
 | 5 | Web UI login for `root@pam` has no second factor. | A stolen root password gives full control. | **D.**: Datacenter → Permissions → Two Factor → add TOTP for root@pam (recovery keys into KeePassXC). | manual |
-| 6 | Planned internal networks could let VMs reach the host or the home LAN. | Lateral movement from a compromised service or from malware in the lab. | vmbr1/vmbr2 have no uplink and no host IP. Only OPNsense routes, with lab → anything denied except the VPN. | `pve_host/tasks/network.yml`, OPNsense thread |
+| 6 | Planned internal networks could let VMs reach the host or the home LAN. | Lateral movement from a compromised service or the lab VM. | vmbr1/vmbr2 have no uplink and no host IP. Only OPNsense routes; lab and servers may reach the internet but never each other or the home LAN. | `pve_host/tasks/network.yml`, OPNsense thread |
 | 7 | Public repo holds the state and secrets. | Leaked infrastructure secrets. | State and plans encrypted by OpenTofu (AES-GCM, enforced). Other secrets in SOPS + age. gitleaks in CI. The age key exists only on D.'s machine + KeePassXC. | `tofu/stacks/_common/versions.tf`, `.sops.yaml` |
 | 8 | Base images downloaded by "latest" URL. | Silent changes, supply-chain tampering. | Pinned dated build, verified by SHA-512 at download. | `hosts.yml` → `homelab_images` |
 | 9 | VM defaults. | Weak defaults copied into every service. | UEFI + Secure Boot, SSH keys only, no root login, no password, automatic security updates, guest agent, NIC firewall (anti-spoofing ready). Tested on a throwaway VM. | `modules/debian-vms`, `roles/debian_base` |
@@ -25,3 +25,27 @@ Not changed, on purpose:
 - Host package upgrades stay manual, because Proxmox upgrades should be watched:
   `cd ansible && bash ../scripts/with-secrets ansible-playbook site.yml --tags upgrade`.
 - The subscription popup patch stays. It only edits a UI JavaScript file.
+
+## OPNsense
+
+Scope: the OPNsense VM on Proxmox ([design](opnsense.md)). Checked on 2026-12-16 against
+OPNsense 26.7 and Proxmox VE 9.3.1.
+
+| # | Finding | Risk | Fix | Where |
+| --- | --- | --- | --- | --- |
+| O1 | Fresh install: `root`/`opnsense`, setup wizard, web UI on LAN with an anti-lockout rule. | Anyone on the first net owns the firewall. | Never booted with defaults: the first boot imports our config (random root password in SOPS, SSH keys only, wizard removed, anti-lockout off). | `tasks/bootstrap.yml`, `managed.xml.j2` |
+| O2 | Default config puts LAN (DHCP server + IPv6 RA) on the first NIC, here the home LAN, if the import fails. | Rogue DHCP breaks the home network. | WAN NIC stays `link_down` until the console shows our config booted. No dnsmasq/DHCP at all. | `tasks/bootstrap.yml` |
+| O3 | 26.7 image has known CVEs fixed in later patches (e.g. 26.7.7, 26.7.9, 26.7.11 advisories). | Known holes on day one. | Update to the latest patch right after bootstrap; `--tags upgrade` for later patches. | `tasks/upgrade.yml` |
+| O4 | Image integrity. | Tampered image. | SHA-256 pinned from the checksum list, whose signature was verified with the release key. | `hosts.yml` → `opnsense_image` |
+| O5 | Virtio NICs with hardware checksum/TSO/LRO offload. | Broken or dropped routed traffic (documented OPNsense/FreeBSD issue). | All three offloads disabled. | `managed.xml.j2` |
+| O6 | Proxmox NIC firewall on a router VM. | Its MAC/IP filter drops forwarded traffic; two firewalls to debug. | Off on the OPNsense NICs only (it is the firewall). Other VMs keep it. | `tofu/stacks/opnsense` |
+| O7 | WAN is a private net, so "Block private networks" would cut the home LAN off; turning it off widens WAN. | Home LAN reaches more than it should. | Off, but WAN only passes proxy, DNS, WireGuard, ping and management (SSH/UI) to the WAN address. Nothing is forwarded inward. Bogons stay blocked. | `managed.xml.j2` rules 100–111 |
+| O8 | Web UI and SSH listen on every interface by default. | A compromised server or lab VM could attack the management plane. | Web UI (8443, HTTPS only) and SSH bound to WAN and VPN only, rules allow them from the home LAN and VPN, SSH keys only, console menu asks for a password. | `managed.xml.j2` |
+| O9 | The lab net's Windows VM browses the internet. | A compromised VM pivots to home devices or services. | Lab may use DNS on the firewall and the internet only; home LAN, servers, VPN, proxy and firewall management blocked and logged. | rules 300–310, [lab](opnsense.md#lab-net) |
+| O10 | Servers reaching home devices or the lab. | Lateral movement from a compromised service. | Servers may reach the firewall (DNS/proxy) and the internet only; RFC1918/CGNAT/link-local blocked and logged. | rules 200–220 |
+| O11 | Reverse proxy runs as root (plugin default). | A Caddy bug = root on the firewall. | Accepted for now: as `www` Caddy can only bind ports ≥ 1024, which needs port forwards for 80/443. Caddy is a memory-safe Go binary, kept patched with the firewall, and only HTTP(S) is proxied; admin protocols go over WireGuard. Upgrade path: `DisableSuperuser` + ports 8080/8444 + port forwards. | `managed.xml.j2` |
+| O12 | Proxy → backend TLS not verified, internal CA not widely trusted yet. | MITM inside the servers net; certificate warnings. | Accepted until step-ca: then ACME from step-ca and `tls_trust_pool`. Prefer HTTP backends meanwhile. | follow-up (ca thread) |
+| O13 | WireGuard keys. | Leaked keys = access to servers and lab. | Server key in SOPS, peer private keys only on D.'s machines (`~/homelab/.secrets/wireguard`), one peer per device so one can be revoked. | `defaults/main.yml` |
+| O14 | No QEMU guest agent on the firewall. | Proxmox can't freeze/shutdown cleanly via agent. | On purpose: the agent would let the host run commands inside the firewall. ACPI shutdown works. | accepted |
+| O15 | Config drift from web UI edits. | Undocumented rules that the next deploy silently removes. | Managed parts are owned by the repo (documented); OPNsense keeps a backup before every change. | [opnsense.md](opnsense.md#how-it-is-managed) |
+| O16 | Web UI root login without a second factor. | Stolen password = firewall. | **D.**: System → Access → Users → root → OTP seed (TOTP), then set the auth server to "Local + Timebased One Time Password". | manual |

@@ -51,6 +51,7 @@ key, run `make deploy` (host), then `make apply` for each stack and `make deploy
 
 - [Conventions](docs/conventions.md): layout, IP plan, naming, proxy, secrets, how to add a service
 - [Security assessment](docs/security.md)
+- [OPNsense](docs/opnsense.md): firewall, reverse proxy (how a service registers), DNS, admin VPN
 - [Current state](docs/STATE.md)
 - [Proxmox VE installation](docs/proxmox-install.md)
 
