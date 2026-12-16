@@ -165,7 +165,12 @@
 {{ rule(301, 'opt1', 'block', 'Lab: nothing else on the firewall', 'any', '(self)', log=1) }}
 {{ rule(302, 'opt1', 'block', 'Lab: never home LAN, servers or VPN', 'any', 'PRIVATE_NETS', log=1) }}
 {{ rule(310, 'opt1', 'pass', 'Lab: internet', 'opt1', 'any') }}
-{# Admin WireGuard: servers, lab, and the firewall itself. #}
+{# Admin WireGuard: servers, lab, and the firewall itself. SSH into the servers net only
+   through the bastion (docs/bastion.md); without one, SSH stays open to every server. #}
+{% if homelab_hosts.bastion is defined %}
+{{ rule(398, 'opt2', 'pass', 'Admin VPN: SSH to the bastion', 'opt2', homelab_hosts.bastion.ip ~ '/32', 'TCP', '22') }}
+{{ rule(399, 'opt2', 'block', 'Admin VPN: SSH to servers only through the bastion', 'opt2', 'lan', 'TCP', '22', log=1) }}
+{% endif %}
 {{ rule(400, 'opt2', 'pass', 'Admin VPN: servers', 'opt2', 'lan') }}
 {{ rule(401, 'opt2', 'pass', 'Admin VPN: lab', 'opt2', 'opt1') }}
 {{ rule(402, 'opt2', 'pass', 'Admin VPN: SSH, DNS, web UI, proxy on the firewall', 'opt2', '(self)') }}
