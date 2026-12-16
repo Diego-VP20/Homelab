@@ -1,0 +1,62 @@
+- name: SSH keys only, no root password login
+  ansible.builtin.copy:
+    dest: /etc/ssh/sshd_config.d/10-homelab.conf
+    content: |
+      # Managed by Ansible (pve_host). Drop-ins win over the PermitRootLogin yes in sshd_config.
+      PermitRootLogin prohibit-password
+      PasswordAuthentication no
+      KbdInteractiveAuthentication no
+    mode: "0644"
+    validate: sshd -t -f %s
+  notify: reload sshd
+
+- name: Host firewall rules (SSH, web UI and ping from the LAN only)
+  ansible.builtin.copy:
+    dest: /etc/pve/firewall/cluster.fw
+    content: |
+      # Managed by Ansible (pve_host)
+      [OPTIONS]
+      enable: 1
+      policy_in: DROP
+      policy_out: ACCEPT
+
+      [RULES]
+      IN SSH(ACCEPT) -source {{ mgmt_sources }} -log nolog
+      IN ACCEPT -source {{ mgmt_sources }} -p tcp -dport 8006 -log nolog
+      IN Ping(ACCEPT) -source {{ mgmt_sources }} -log nolog
+  register: fw
+
+- name: Check the firewall rules compile
+  ansible.builtin.command: pve-firewall compile
+  changed_when: false
+  when: fw.changed
+
+- name: API role for OpenTofu (least privilege)
+  ansible.builtin.shell: |
+    want="{{ iac_privs | sort | join(',') }}"
+    have=$(pveum role list --output-format json | python3 -c 'import sys,json;r=[x for x in json.load(sys.stdin) if x["roleid"]=="{{ iac_role }}"];print(",".join(sorted(r[0]["privs"].split(","))) if r else "")')
+    [ "$have" = "$want" ] && exit 0
+    if [ -n "$have" ]; then pveum role modify {{ iac_role }} --privs "$want"; else pveum role add {{ iac_role }} --privs "$want"; fi
+    echo changed
+  register: role
+  changed_when: "'changed' in role.stdout"
+
+- name: API user for OpenTofu, with the role on /
+  ansible.builtin.shell: |
+    pveum user list --output-format json | grep -q '"{{ iac_user }}"' || { pveum user add {{ iac_user }} --comment "OpenTofu (Homelab repo)"; echo changed; }
+    pveum acl list --output-format json | python3 -c 'import sys,json;sys.exit(0 if any(a["ugid"]=="{{ iac_user }}" and a["path"]=="/" and a["roleid"]=="{{ iac_role }}" for a in json.load(sys.stdin)) else 1)' \
+      || { pveum acl modify / --users {{ iac_user }} --roles {{ iac_role }}; echo changed; }
+  register: user
+  changed_when: "'changed' in user.stdout"
+
+- name: Remove old API users and roles
+  ansible.builtin.shell: |
+    {% for u in iac_legacy_users %}
+    pveum user list --output-format json | grep -q '"{{ u }}"' && { pveum user delete {{ u }}; echo changed; }
+    {% endfor %}
+    {% for r in iac_legacy_roles %}
+    pveum role list --output-format json | grep -q '"{{ r }}"' && { pveum role delete {{ r }}; echo changed; }
+    {% endfor %}
+    true
+  register: legacy
+  changed_when: "'changed' in legacy.stdout"

@@ -1,1 +1,40 @@
 zfs_arc_max: 17179869184 # 16 GiB of 251 GiB RAM
+lxc_template: debian-13-standard_13.6-1_amd64.tar.zst
+
+# Internal bridges: no host IP and no physical port, so VMs on them can only reach
+# each other and OPNsense. The host itself is not reachable from these networks.
+internal_bridges:
+  vmbr1: servers 10.10.10.0/24
+  vmbr2: lab 10.66.0.0/24 (isolated)
+
+# API user for OpenTofu. Only what bpg/proxmox needs for VMs, disks and image downloads:
+# no Sys.Modify, Sys.Console, Permissions.*, User.*, Realm.* or VM.GuestAgent.File*/Unrestricted.
+iac_user: terraform@pve
+iac_role: HomelabIaC
+iac_privs:
+  - Datastore.AllocateSpace
+  - Datastore.AllocateTemplate
+  - Datastore.Audit
+  - Pool.Audit
+  - SDN.Use
+  - Sys.AccessNetwork # image downloads (download-url)
+  - Sys.Audit
+  - VM.Allocate
+  - VM.Audit
+  - VM.Clone
+  - VM.Config.CDROM
+  - VM.Config.CPU
+  - VM.Config.Cloudinit
+  - VM.Config.Disk
+  - VM.Config.HWType
+  - VM.Config.Memory
+  - VM.Config.Network
+  - VM.Config.Options
+  - VM.GuestAgent.Audit
+  - VM.PowerMgmt
+# Old API users to delete (with their tokens).
+iac_legacy_users: [tofu@pve]
+iac_legacy_roles: [TofuProvisioner]
+
+# Sources allowed to reach the host's SSH and web UI (Proxmox firewall, policy DROP).
+mgmt_sources: 192.168.0.0/24

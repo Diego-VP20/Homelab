@@ -1,0 +1,16 @@
+- name: Internal bridges without uplink or host IP
+  ansible.builtin.blockinfile:
+    path: /etc/network/interfaces
+    marker: "# {mark} homelab internal bridges (Ansible)"
+    insertbefore: "^source /etc/network/interfaces.d"
+    block: |
+      {% for name, comment in internal_bridges.items() %}
+      auto {{ name }}
+      iface {{ name }} inet manual
+      #{{ comment }}
+      	bridge-ports none
+      	bridge-stp off
+      	bridge-fd 0
+
+      {% endfor %}
+  notify: reload network
