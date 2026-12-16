@@ -5,7 +5,7 @@ lab_win11_net: "{{ homelab_networks[lab_win11.net] }}"
 # Install media, only needed for the first install. D.'s own Enterprise ISO, on the machine
 # that runs Ansible (never in the repo). Override: -e lab_win11_iso=/path/to.iso
 lab_win11_iso: "{{ lookup('env', 'LAB_WIN11_ISO') | default('', true) }}"
-lab_win11_iso_sha256: "" # filled in once the ISO is known; the copy is checked against it
+lab_win11_iso_sha256: bd4307df32bc8af33b39ccecb1174aeb345386630f89a2b86c7a4e36b55ea650 # Windows11_Client_x64_en-us_26300_9457.iso (multi-edition)
 # Microsoft's normal multi-edition ISO has no Enterprise image: install Pro with its public
 # generic key, then D.'s Enterprise key upgrades the edition (firstlogon.ps1). With a real
 # Enterprise ISO use "Windows 11 Enterprise" and its public KMS key NPPR9-FWDCX-D2C8J-H872K-2YT43.

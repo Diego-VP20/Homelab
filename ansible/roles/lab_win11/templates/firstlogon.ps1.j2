@@ -22,7 +22,7 @@ Start-Service sshd   # creates sshd_config on first start
   Set-Content -Encoding ascii "$sshd\sshd_config"
 Restart-Service sshd
 Get-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -ErrorAction SilentlyContinue |
-  Set-NetFirewallRule -RemoteAddress {{ lab_win11_admin_from }}
+  Set-NetFirewallRule -Profile Any -RemoteAddress {{ lab_win11_admin_from }}   # rule is Private-only by default; the lab net is Public
 
 # Windows keeps a copy of the answer file (passwords are blanked, but delete it anyway) and
 # AutoLogon may leave the password in the registry.
