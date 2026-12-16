@@ -13,3 +13,6 @@
 
 # Service plays go below, one per service (see docs/conventions.md).
 
+- name: step-ca (internal ACME CA, docs/pki.md)
+  hosts: ca
+  roles: [ca]
