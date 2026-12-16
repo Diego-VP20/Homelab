@@ -44,10 +44,27 @@
     group: vmail
     mode: "0700"
 
+- name: LDAP client config folder
+  ansible.builtin.file:
+    path: /etc/ldap
+    state: directory
+    mode: "0755"
+
 - name: AD root CA (verifies dc01's LDAPS certificate)
   ansible.builtin.copy:
     src: "{{ mail_ldap_ca_file }}"
     dest: /etc/dovecot/ad-root-ca.crt
+    mode: "0644"
+  notify: restart dovecot
+
+# Dovecot 2.4.1 doesn't hand ssl_client_ca_file to libldap; libldap reads this instead.
+- name: LDAPS trusts only the AD root, certificate required
+  ansible.builtin.copy:
+    dest: /etc/ldap/ldap.conf
+    content: |
+      # Managed by Ansible (mail): dc01's LDAPS certificate must chain to the AD root.
+      TLS_CACERT /etc/dovecot/ad-root-ca.crt
+      TLS_REQCERT demand
     mode: "0644"
   notify: restart dovecot
 
@@ -133,8 +150,11 @@
 - name: root and postmaster mail go to {{ mail_postmaster }}
   ansible.builtin.lineinfile:
     path: /etc/aliases
-    regexp: '^root:'
-    line: "root: {{ mail_postmaster }}"
+    regexp: '^{{ item.split(":")[0] }}:'
+    line: "{{ item }}"
+    create: true
+    mode: "0644"
+  loop: ["postmaster: root", "root: {{ mail_postmaster }}"]
   notify: newaliases
 
 - name: Postfix configuration is valid

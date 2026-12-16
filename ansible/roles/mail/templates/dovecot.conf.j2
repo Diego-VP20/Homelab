@@ -25,8 +25,8 @@ ldap_uris = {{ mail_ldap_uri }}
 ldap_base = {{ mail_ldap_base }}
 ldap_auth_dn = {{ mail_ldap_bind_dn }}
 !include /etc/dovecot/ldap-secret.conf
-ssl_client_ca_file = /etc/dovecot/ad-root-ca.crt
-ssl_client_require_valid_cert = yes
+# dc01's certificate is checked by libldap against /etc/ldap/ldap.conf (TLS_CACERT = the AD
+# root only): Dovecot 2.4.1 doesn't pass ssl_client_ca_file on to LDAP connections.
 
 {% set filter = '(&(objectClass=user)(objectCategory=person)(sAMAccountName=%{user})(memberOf:1.2.840.113556.1.4.1941:=' ~ mail_ldap_group ~ ')(!(userAccountControl:1.2.840.113556.1.4.803:=2)))' %}
 passdb ldap {
