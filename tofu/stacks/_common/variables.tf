@@ -13,17 +13,3 @@ variable "proxmox_node" {
   type    = string
   default = "pve"
 }
-
-variable "cloudflare_account_id" {
-  type = string
-}
-
-variable "cloudflare_zone_id" {
-  description = "Zone ID of dvpdev.me."
-  type        = string
-}
-
-variable "domain" {
-  type    = string
-  default = "dvpdev.me"
-}

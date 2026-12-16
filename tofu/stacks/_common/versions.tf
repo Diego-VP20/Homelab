@@ -4,15 +4,11 @@ terraform {
   required_providers {
     proxmox = {
       source  = "bpg/proxmox"
-      version = "~> 0.125"
-    }
-    cloudflare = {
-      source  = "cloudflare/cloudflare"
-      version = "~> 5.30"
+      version = "~> 0.126"
     }
   }
 
-  # State is kept in tofu/terraform.tfstate and committed. It is always encrypted
+  # Each stack keeps its state in tofu/stacks/<stack>/terraform.tfstate, committed. It is always encrypted
   # (enforced below), so the repo only ever holds ciphertext.
   encryption {
     key_provider "pbkdf2" "main" {
@@ -34,10 +30,6 @@ terraform {
 
 provider "proxmox" {
   endpoint = var.proxmox_endpoint
-  insecure = true # self-signed PVE certificate, LAN only
+  insecure = true # self-signed PVE certificate, LAN only (see docs/security.md)
   # API token comes from PROXMOX_VE_API_TOKEN.
-}
-
-provider "cloudflare" {
-  # API token comes from CLOUDFLARE_API_TOKEN.
 }
