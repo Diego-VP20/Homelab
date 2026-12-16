@@ -1,0 +1,10 @@
+# Every root in homelab_ca_roots (group_vars/all/pki.yml) goes into the system trust store.
+- name: Homelab root CAs trusted system-wide
+  ansible.builtin.copy:
+    dest: /usr/local/share/ca-certificates/{{ item.key }}.crt
+    content: "{{ item.value }}"
+    mode: "0644"
+  loop: "{{ homelab_ca_roots | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+  notify: update ca-certificates

@@ -1,0 +1,18 @@
+#!/usr/sbin/nft -f
+# Managed by Ansible (roles/ca). Only ACME clients and admins reach this host.
+flush ruleset
+
+table inet filter {
+  chain input {
+    type filter hook input priority 0; policy drop;
+    ct state established,related accept
+    ct state invalid drop
+    iif lo accept
+    ip protocol icmp accept
+    ip saddr { {{ ca_acme_sources | join(', ') }} } tcp dport 443 accept
+    ip saddr { {{ ca_ssh_sources | join(', ') }} } tcp dport 22 accept
+  }
+  chain forward {
+    type filter hook forward priority 0; policy drop;
+  }
+}

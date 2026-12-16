@@ -23,7 +23,12 @@ The target design is in [conventions](conventions.md). No secrets here.
 - SSH keys only, Proxmox firewall on (SSH/8006/ping from the LAN only). See [security](security.md).
 - API user `terraform@pve`, token `iac`, role `HomelabIaC` (least privilege).
 - Images: Debian 13 cloud image (`local:import/…`, `tofu/stacks/base`) and the Debian 13 LXC template.
-- VMs: 101 `opnsense` (firewall/router for vmbr1 and vmbr2). The lab net (stealth Windows 11 VM, later) gets internet only.
+- VMs: 101 `opnsense` (firewall/router for vmbr1 and vmbr2). 111 `ca` (step-ca, see [pki](pki.md)). The lab net (stealth Windows 11 VM, later) gets internet only.
+
+## Internal CA (`ansible/roles/ca`)
+
+- step-ca 0.31.0 on `ca` (10.10.10.11), ACME at `https://ca.corp.dvpdev.me/acme/acme/directory`, 7-day certificates.
+- Offline root "dvpdev Homelab Root CA" trusted on the Proxmox host, every Debian VM and Caddy on OPNsense. Caddy gets its certificates from step-ca.
 
 ## Domain `dvpdev.me`
 

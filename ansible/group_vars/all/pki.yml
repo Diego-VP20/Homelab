@@ -1,0 +1,44 @@
+# Internal PKI (docs/pki.md). Public material only: the root key lives in secrets.sops.yaml
+# (CA_ROOT_KEY) and is used only on the admin machine to sign step-ca's intermediate.
+
+# ACME directory of step-ca (10.10.10.11) for every service on the servers net.
+homelab_acme_directory: https://ca.corp.dvpdev.me/acme/acme/directory
+
+# Roots every host trusts (role ca_trust: /usr/local/share/ca-certificates/<name>.crt).
+# homelab-root-ca: offline, name-constrained to corp.dvpdev.me, 10.10.10.0/24, 192.168.0.0/24.
+#   SHA-256 6A:DA:71:0E:5B:FC:C7:62:3C:2E:E6:5E:7B:BF:13:48:3A:89:34:E0:FD:D5:ED:56:AF:E6:A6:68:50:16:9A:09
+# The AD CS root (dc01 thread) is added here as its own entry.
+homelab_ca_roots:
+  homelab-root-ca: |
+    -----BEGIN CERTIFICATE-----
+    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
+    -----END CERTIFICATE-----

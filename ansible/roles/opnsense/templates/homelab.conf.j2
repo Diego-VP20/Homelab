@@ -1,11 +1,14 @@
 # Managed by Ansible (roles/opnsense) from ansible/group_vars/all/proxy.yml.
 {% for r in homelab_proxy_routes %}
+{% set bip = r.backend | urlsplit('hostname') %}
+{% set bhost = homelab_hosts | dict2items | selectattr('value.ip', 'equalto', bip) | map(attribute='key') | first | default('') %}
 
 {{ r.name }}.{{ domain }} {
 	reverse_proxy {{ r.backend }}{% if r.backend.startswith('https://') %} {
-		# ponytail: backend certs aren't verified until step-ca exists; then use tls_trust_pool
+		# Backend cert must come from step-ca for <host>.{{ domain }} (docs/pki.md)
 		transport http {
-			tls_insecure_skip_verify
+			tls_trust_pool file /usr/local/etc/caddy/homelab-root-ca.crt
+			tls_server_name {{ bhost ~ '.' ~ domain if bhost else bip }}
 		}
 	}{% endif %}
 

@@ -1,4 +1,4 @@
 # Managed by Ansible (roles/opnsense), imported into the global block of OPNsense's Caddyfile.
-# Until step-ca runs, Caddy signs the service names with its own local CA
-# (root: /var/db/caddy/data/caddy/pki/authorities/local/root.crt, see docs/opnsense.md).
-local_certs
+# Certificates for the proxied names come from step-ca over ACME (docs/pki.md).
+acme_ca {{ homelab_acme_directory }}
+acme_ca_root /usr/local/etc/caddy/homelab-root-ca.crt

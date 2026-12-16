@@ -13,4 +13,5 @@ all:
           ansible_user: root
           ansible_python_interpreter: /usr/local/bin/python3
     debian: # cloud-init VMs (user admin, sudo); reached over the admin WireGuard on OPNsense
-      hosts: {}
+      hosts:
+        ca:
