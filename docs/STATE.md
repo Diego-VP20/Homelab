@@ -9,6 +9,7 @@ The target design is in [conventions](conventions.md). No secrets here.
 | --- | --- | --- |
 | Proxmox host `pve` | 192.168.0.3 | Web UI `:8006`, SSH as root (key only) |
 | iLO 5 | 192.168.0.2 | LAN only, never exposed |
+| OPNsense (VM 101) WAN | 192.168.0.4 | Reverse proxy, DNS for `corp.dvpdev.me`, WireGuard; web UI `:8443`. See [opnsense](opnsense.md) |
 
 - The router's DNS has rebind protection: public names pointing to 192.168.x.x don't resolve at home.
 - Remote access is through Tailscale (subnet route for the LAN). Nothing is port-forwarded.
@@ -22,7 +23,7 @@ The target design is in [conventions](conventions.md). No secrets here.
 - SSH keys only, Proxmox firewall on (SSH/8006/ping from the LAN only). See [security](security.md).
 - API user `terraform@pve`, token `iac`, role `HomelabIaC` (least privilege).
 - Images: Debian 13 cloud image (`local:import/…`, `tofu/stacks/base`) and the Debian 13 LXC template.
-- VMs: none yet.
+- VMs: 101 `opnsense` (firewall/router for vmbr1 and vmbr2). The lab net (stealth Windows 11 VM, later) gets internet only.
 
 ## Domain `dvpdev.me`
 

@@ -16,7 +16,7 @@ How this repo is laid out and how a service adds its piece. Read this before bui
 | `tofu/stacks/_common/` | Provider, state encryption, variables. Symlinked into every stack. |
 | `tofu/modules/debian-vms/` | Builds all Debian VMs of one service from `hosts.yml`. |
 | `secrets.sops.yaml` | Repo secrets, encrypted with SOPS + age. |
-| `docs/` | This page, [security](security.md), [state](STATE.md), [install](proxmox-install.md). |
+| `docs/` | This page, [security](security.md), [state](STATE.md), [install](proxmox-install.md), [opnsense](opnsense.md). |
 
 Separate stacks mean separate state files, so threads working on different services never
 overwrite each other's state. Only one person or thread applies a given stack at a time.
@@ -27,7 +27,7 @@ overwrite each other's state. Only one person or thread applies a given stack at
 | --- | --- | --- | --- | --- |
 | `lan` | vmbr0 (eno1) | 192.168.0.0/24 | 192.168.0.1 | Home LAN. Only the host, iLO and OPNsense's WAN leg. |
 | `servers` | vmbr1 (no uplink, no host IP) | 10.10.10.0/24 | 10.10.10.1 (OPNsense) / 10.10.10.10 (dc01) | All services. |
-| `lab` | vmbr2 (no uplink, no host IP) | 10.66.0.0/24 | 10.66.0.1 (OPNsense) | Malware lab. Egress only through OPNsense's VPN, never to `lan` or `servers`. |
+| `lab` | vmbr2 (no uplink, no host IP) | 10.66.0.0/24 | 10.66.0.1 (OPNsense) | Isolated stealth Windows 11 VM. Internet only, never to `lan` or `servers`. |
 | admin VPN | WireGuard on OPNsense | 10.99.0.0/24 | | D.'s devices, to reach `servers` for SSH/Ansible. |
 
 The Proxmox host has no address on vmbr1/vmbr2, so nothing on those nets can reach the host.
@@ -48,7 +48,7 @@ points (disks are thin on ZFS). Keep 250 to 300 GB of the SSD actually free.
 
 | Host | IP | VMID | OS | Service |
 | --- | --- | --- | --- | --- |
-| opnsense | 10.10.10.1, 10.66.0.1, 192.168.0.4 | 101 | OPNsense | firewall, router, reverse proxy, WireGuard, lab VPN |
+| opnsense | 10.10.10.1, 10.66.0.1, 192.168.0.4 | 101 | OPNsense | firewall, router, reverse proxy, WireGuard |
 | dc01 | 10.10.10.10 | 110 | Windows Server Core | AD DS, DNS, AD CS |
 | ca | 10.10.10.11 | 111 | Debian | step-ca |
 | sso | 10.10.10.12 | 112 | Debian | Keycloak |
@@ -62,9 +62,7 @@ points (disks are thin on ZFS). Keep 250 to 300 GB of the SSD actually free.
 | mail | 10.10.10.45 | 145 | Debian | Postfix + Dovecot (internal only) |
 | k3s01, k3s02 | 10.10.10.50, .51 | 150, 151 | Debian | k3s |
 | win11 | 10.10.10.60 | 160 | Windows 11 Ent. | optional domain-joined client |
-| lab-dc01 | 10.66.0.10 | 610 | Windows Server Core | lab AD (fake company) |
-| lab-win11 | 10.66.0.20 | 620 | Windows 11 Ent. | stealth analysis VM |
-| remnux | 10.66.0.30 | 630 | REMnux | analysis tools |
+| lab-win11 | 10.66.0.20 | 620 | Windows 11 Ent. | stealth Windows 11 VM (internet only) |
 
 ## Names and DNS
 
@@ -84,10 +82,12 @@ The home router can't route to 10.10.10.0/24, so home devices only ever talk to 
 - Every service name resolves to 192.168.0.4 for home devices (OPNsense's DNS answers
   `corp.dvpdev.me`). Home machines send that zone to 192.168.0.4 with split DNS (e.g.
   `resolvectl domain` / NetworkManager `~corp.dvpdev.me`), since the router can't forward zones.
-- Inside `servers`, the same names resolve via dc01 to 10.10.10.1 (the proxy's inside leg).
-- The proxy terminates TLS with a certificate from step-ca (ACME) and forwards to the backend.
+- Inside `servers` and over the admin VPN the same names resolve to 192.168.0.4 too (the
+  firewall answers on all its addresses); once dc01 exists it serves them from AD DNS.
+- The proxy (Caddy on OPNsense) terminates TLS and forwards to the backend. Certificates come
+  from Caddy's local CA until step-ca exists, then from step-ca (ACME).
 - A service adds its route to `ansible/group_vars/all/proxy.yml`. The OPNsense role turns
-  that list into proxy config.
+  that list into Caddy sites and DNS records. Details: [opnsense](opnsense.md#reverse-proxy-how-a-service-registers).
 - Admin access (SSH, Ansible, RDP) goes through WireGuard on OPNsense, never through the proxy.
 - Nothing is port-forwarded on the home router.
 

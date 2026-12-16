@@ -6,5 +6,11 @@ all:
         pve:
           ansible_host: 192.168.0.3
           ansible_user: root
+    firewall: # managed over SSH on its WAN address (home LAN)
+      hosts:
+        opnsense:
+          ansible_host: 192.168.0.4
+          ansible_user: root
+          ansible_python_interpreter: /usr/local/bin/python3
     debian: # cloud-init VMs (user admin, sudo); reached over the admin WireGuard on OPNsense
       hosts: {}

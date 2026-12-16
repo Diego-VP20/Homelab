@@ -1,0 +1,250 @@
+{#
+  The parts of /conf/config.xml this repo owns, merged into the firewall's config by
+  files/merge_config.py (ansible="replace" = ours, everything else is kept). Changes made
+  in the web UI to these parts are overwritten on the next deploy.
+  Interfaces: wan = vtnet0 (home LAN), lan = vtnet1 (servers), opt1 = vtnet2 (lab),
+  opt2 = wg0 (admin WireGuard).
+#}
+{% set nets = homelab_networks %}
+{% set wan_prefix = nets.lan.cidr.split('/')[1] %}
+{% set srv_prefix = nets.servers.cidr.split('/')[1] %}
+{% set lab_prefix = nets.lab.cidr.split('/')[1] %}
+{% set lab_ip = nets.lab.gateway %}
+{% macro rule(seq, iface, action, descr, src='any', dst='any', proto='any', port='', log=0, dst_not=0) -%}
+          <rule uuid="{{ ('homelab-rule-' ~ seq) | to_uuid }}">
+            <enabled>1</enabled>
+            <statetype>keep</statetype>
+            <sequence>{{ seq }}</sequence>
+            <action>{{ action }}</action>
+            <quick>1</quick>
+            <interfacenot>0</interfacenot>
+            <interface>{{ iface }}</interface>
+            <direction>in</direction>
+            <ipprotocol>inet</ipprotocol>
+            <protocol>{{ proto }}</protocol>
+            <source_net>{{ src }}</source_net>
+            <source_not>0</source_not>
+            <destination_net>{{ dst }}</destination_net>
+            <destination_not>{{ dst_not }}</destination_not>
+            <destination_port>{{ port }}</destination_port>
+            <log>{{ log }}</log>
+            <description>{{ descr | e }}</description>
+          </rule>
+{%- endmacro %}
+<opnsense>
+  <trigger_initial_wizard ansible="delete"/>
+  <system>
+    <hostname ansible="replace">opnsense</hostname>
+    <domain ansible="replace">{{ domain }}</domain>
+    <timezone ansible="replace">{{ timezone }}</timezone>
+    <user>
+      <name>root</name>
+      <password ansible="replace">{{ lookup('env', 'OPNSENSE_ROOT_PASSWORD_HASH') | e }}</password>
+      <authorizedkeys ansible="replace">{{ admin_ssh_keys | join('\n') | b64encode }}</authorizedkeys>
+    </user>
+    <webgui>
+      <protocol ansible="replace">https</protocol>
+      <port ansible="replace">{{ opnsense_gui_port }}</port>
+      <interfaces ansible="replace">wan,opt2</interfaces>
+      <noantilockout ansible="replace">1</noantilockout>
+      <disablehttpredirect ansible="replace">1</disablehttpredirect>
+      <disablehttpredirects ansible="delete"/>
+    </webgui>
+    <ssh ansible="replace">
+      <group>admins</group>
+      <noauto>0</noauto>
+      <interfaces>wan,opt2</interfaces>
+      <enabled>enabled</enabled>
+      <permitrootlogin>1</permitrootlogin>
+    </ssh>
+    <!-- console menu asks for the root password -->
+    <disableconsolemenu ansible="replace">1</disableconsolemenu>
+    <primaryconsole ansible="replace">serial</primaryconsole>
+    <serialspeed ansible="replace">115200</serialspeed>
+    <!-- virtio NICs: hardware offloading breaks routed traffic -->
+    <disablechecksumoffloading ansible="replace">1</disablechecksumoffloading>
+    <disablesegmentationoffloading ansible="replace">1</disablesegmentationoffloading>
+    <disablelargereceiveoffloading ansible="replace">1</disablelargereceiveoffloading>
+    <!-- no IPv6 anywhere for now: nothing to firewall that we didn't plan for -->
+    <ipv6allow ansible="replace"/>
+  </system>
+  <interfaces>
+    <wan ansible="replace">
+      <enable>1</enable>
+      <if>vtnet0</if>
+      <descr>WAN</descr>
+      <spoofmac/>
+      <ipaddr>{{ opnsense.wan_ip }}</ipaddr>
+      <subnet>{{ wan_prefix }}</subnet>
+      <gateway>WAN_GW</gateway>
+      <!-- blockpriv off on purpose: the "internet side" is the home LAN (192.168.0.0/24) -->
+      <blockbogons>1</blockbogons>
+    </wan>
+    <lan ansible="replace">
+      <enable>1</enable>
+      <if>vtnet1</if>
+      <descr>SERVERS</descr>
+      <spoofmac/>
+      <ipaddr>{{ opnsense.ip }}</ipaddr>
+      <subnet>{{ srv_prefix }}</subnet>
+    </lan>
+    <opt1 ansible="replace">
+      <enable>1</enable>
+      <if>vtnet2</if>
+      <descr>LAB</descr>
+      <spoofmac/>
+      <ipaddr>{{ lab_ip }}</ipaddr>
+      <subnet>{{ lab_prefix }}</subnet>
+    </opt1>
+    <opt2 ansible="replace">
+      <enable>1</enable>
+      <if>wg0</if>
+      <descr>WGADMIN</descr>
+      <spoofmac/>
+    </opt2>
+  </interfaces>
+  <!-- no DHCP/DNS from dnsmasq: every machine has a static address (cloud-init) -->
+  <dnsmasq>
+    <enable ansible="replace">0</enable>
+  </dnsmasq>
+  <OPNsense>
+    <Gateways version="1.0.0">
+      <gateway_item uuid="{{ 'homelab-gw-wan' | to_uuid }}">
+        <disabled>0</disabled>
+        <name>WAN_GW</name>
+        <descr>Home router</descr>
+        <interface>wan</interface>
+        <ipprotocol>inet</ipprotocol>
+        <gateway>{{ nets.lan.gateway }}</gateway>
+        <defaultgw>1</defaultgw>
+        <fargw>0</fargw>
+        <monitor_disable>1</monitor_disable>
+        <monitor_noroute>0</monitor_noroute>
+        <monitor_killstates>0</monitor_killstates>
+        <force_down>0</force_down>
+        <priority>255</priority>
+        <weight>1</weight>
+      </gateway_item>
+    </Gateways>
+    <Firewall>
+      <Alias version="1.0.2">
+        <aliases>
+          <alias uuid="{{ 'homelab-alias-private' | to_uuid }}">
+            <enabled>1</enabled>
+            <name>PRIVATE_NETS</name>
+            <type>network</type>
+            <content>10.0.0.0/8
+172.16.0.0/12
+192.168.0.0/16
+100.64.0.0/10
+169.254.0.0/16</content>
+            <description>RFC1918, CGNAT, link-local: never reachable from servers or lab</description>
+          </alias>
+        </aliases>
+      </Alias>
+      <Filter version="1.0.6">
+        <rules ansible="items">
+{# WAN = home LAN. Only the proxy, DNS for corp names, WireGuard and management. #}
+{{ rule(100, 'wan', 'pass', 'Home: reverse proxy (http)', 'wan', 'wanip', 'TCP', '80') }}
+{{ rule(101, 'wan', 'pass', 'Home: reverse proxy (https)', 'wan', 'wanip', 'TCP', '443') }}
+{{ rule(102, 'wan', 'pass', 'Home: DNS for ' ~ domain, 'wan', 'wanip', 'TCP/UDP', '53') }}
+{{ rule(103, 'wan', 'pass', 'Home: admin WireGuard', 'wan', 'wanip', 'UDP', opnsense_wg_port | string) }}
+{{ rule(104, 'wan', 'pass', 'Home: ping', 'wan', 'wanip', 'ICMP') }}
+{{ rule(110, 'wan', 'pass', 'Mgmt: SSH (keys only)', opnsense_mgmt_sources, 'wanip', 'TCP', '22') }}
+{{ rule(111, 'wan', 'pass', 'Mgmt: web UI', opnsense_mgmt_sources, 'wanip', 'TCP', opnsense_gui_port | string) }}
+{# Servers: DNS/proxy/ping on the firewall, internet, nothing private (home LAN, lab, VPN). #}
+{{ rule(200, 'lan', 'pass', 'Servers: DNS on the firewall', 'lan', '(self)', 'TCP/UDP', '53') }}
+{{ rule(201, 'lan', 'pass', 'Servers: reverse proxy (http)', 'lan', '(self)', 'TCP', '80') }}
+{{ rule(202, 'lan', 'pass', 'Servers: reverse proxy (https)', 'lan', '(self)', 'TCP', '443') }}
+{{ rule(203, 'lan', 'pass', 'Servers: ping the firewall', 'lan', '(self)', 'ICMP') }}
+{{ rule(210, 'lan', 'block', 'Servers: nothing else on the firewall', 'any', '(self)', log=1) }}
+{{ rule(211, 'lan', 'block', 'Servers: never home LAN, lab or VPN', 'any', 'PRIVATE_NETS', log=1) }}
+{{ rule(220, 'lan', 'pass', 'Servers: internet', 'lan', 'any') }}
+{# Lab (isolated Windows VM): DNS and internet, nothing private, not even the proxy. #}
+{{ rule(300, 'opt1', 'pass', 'Lab: DNS on the firewall', 'opt1', '(self)', 'TCP/UDP', '53') }}
+{{ rule(301, 'opt1', 'block', 'Lab: nothing else on the firewall', 'any', '(self)', log=1) }}
+{{ rule(302, 'opt1', 'block', 'Lab: never home LAN, servers or VPN', 'any', 'PRIVATE_NETS', log=1) }}
+{{ rule(310, 'opt1', 'pass', 'Lab: internet', 'opt1', 'any') }}
+{# Admin WireGuard: servers, lab, and the firewall itself. #}
+{{ rule(400, 'opt2', 'pass', 'Admin VPN: servers', 'opt2', 'lan') }}
+{{ rule(401, 'opt2', 'pass', 'Admin VPN: lab', 'opt2', 'opt1') }}
+{{ rule(402, 'opt2', 'pass', 'Admin VPN: SSH, DNS, web UI, proxy on the firewall', 'opt2', '(self)') }}
+        </rules>
+      </Filter>
+    </Firewall>
+    <wireguard>
+      <general version="0.0.1">
+        <enabled ansible="replace">1</enabled>
+      </general>
+      <server version="1.0.1">
+        <servers ansible="items">
+          <server uuid="{{ 'homelab-wg-admin' | to_uuid }}">
+            <enabled>1</enabled>
+            <name>admin</name>
+            <instance>0</instance>
+            <pubkey>{{ opnsense_wg_public_key }}</pubkey>
+            <privkey>{{ lookup('env', 'OPNSENSE_WG_PRIVATE_KEY') }}</privkey>
+            <port>{{ opnsense_wg_port }}</port>
+            <tunneladdress>{{ opnsense_wg_address }}</tunneladdress>
+            <disableroutes>0</disableroutes>
+            <peers>{{ opnsense_wg_peers | map(attribute='name') | map('regex_replace', '^', 'homelab-wg-peer-') | map('to_uuid') | join(',') }}</peers>
+            <debug>0</debug>
+          </server>
+        </servers>
+      </server>
+      <client version="1.0.0">
+        <clients ansible="items">
+{% for p in opnsense_wg_peers %}
+          <client uuid="{{ ('homelab-wg-peer-' ~ p.name) | to_uuid }}">
+            <enabled>1</enabled>
+            <name>{{ p.name }}</name>
+            <pubkey>{{ p.public_key }}</pubkey>
+            <tunneladdress>{{ p.ip }}/32</tunneladdress>
+          </client>
+{% endfor %}
+        </clients>
+      </client>
+    </wireguard>
+    <unboundplus version="1.0.17">
+      <general>
+        <enabled ansible="replace">1</enabled>
+        <active_interface ansible="replace">wan,lan,opt1,opt2</active_interface>
+        <dnssec ansible="replace">1</dnssec>
+      </general>
+      <hosts ansible="items">
+{# Service names point at the proxy (192.168.0.4 works from home, servers and VPN alike). #}
+{% for r in homelab_proxy_routes %}
+        <host uuid="{{ ('homelab-dns-route-' ~ r.name) | to_uuid }}">
+          <enabled>1</enabled>
+          <hostname>{{ r.name }}</hostname>
+          <domain>{{ domain }}</domain>
+          <rr>A</rr>
+          <server>{{ opnsense.wan_ip }}</server>
+          <addptr>0</addptr>
+          <description>reverse proxy route</description>
+        </host>
+{% endfor %}
+{# Machines by name, for admin access over the VPN. #}
+{% for name, h in homelab_hosts.items() if h.os != 'opnsense' %}{# Unbound already answers for the firewall itself #}
+        <host uuid="{{ ('homelab-dns-host-' ~ name) | to_uuid }}">
+          <enabled>1</enabled>
+          <hostname>{{ name }}</hostname>
+          <domain>{{ domain }}</domain>
+          <rr>A</rr>
+          <server>{{ h.ip }}</server>
+          <addptr>1</addptr>
+          <description>homelab host</description>
+        </host>
+{% endfor %}
+      </hosts>
+    </unboundplus>
+    <caddy version="1.4.1">
+      <general>
+        <enabled ansible="replace">1</enabled>
+        <!-- Caddy runs as root (plugin default): as www it can only bind ports >= 1024, which
+             would need port forwards for 80/443. See docs/security.md O11. -->
+        <DisableSuperuser ansible="replace">0</DisableSuperuser>
+      </general>
+    </caddy>
+  </OPNsense>
+</opnsense>

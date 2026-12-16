@@ -1,0 +1,18 @@
+# Latest patch release of the installed series (same as System > Firmware > Update).
+# Major upgrades (e.g. 26.7 -> 27.1) stay a manual step in the web UI: read the notes first.
+- name: Packages, then base and kernel if newer
+  ansible.builtin.shell: |
+    set -e
+    before=$(opnsense-version; freebsd-version -k)
+    opnsense-update -pt opnsense >/dev/null
+    if opnsense-update -bk -c >/dev/null 2>&1; then opnsense-update -bk >/dev/null && echo REBOOT; fi
+    [ "$before" = "$(opnsense-version; freebsd-version -k)" ] || echo CHANGED
+  register: upgrade
+  changed_when: "'CHANGED' in upgrade.stdout or 'REBOOT' in upgrade.stdout"
+  tags: [upgrade]
+
+- name: Reboot into the new base/kernel
+  ansible.builtin.reboot:
+    reboot_timeout: 600
+  when: "'REBOOT' in upgrade.stdout"
+  tags: [upgrade]

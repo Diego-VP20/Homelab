@@ -1,0 +1,76 @@
+# OPNsense: first boot from the nano image with our config (bootstrap.yml, on the Proxmox
+# host), then the managed parts of config.xml, updates, plugins and the reverse proxy routes
+# over SSH.
+- name: Has the VM been bootstrapped?
+  ansible.builtin.stat:
+    path: /var/lib/homelab/opnsense-{{ opnsense.vmid }}.bootstrapped
+  delegate_to: pve
+  register: opnsense_marker
+
+- name: Bootstrap
+  ansible.builtin.include_tasks: bootstrap.yml
+  when: not opnsense_marker.stat.exists
+
+- name: Staging folder for the managed config
+  ansible.builtin.file:
+    path: /root/homelab
+    state: directory
+    mode: "0700"
+
+- name: Managed parts of config.xml
+  ansible.builtin.template:
+    src: managed.xml.j2
+    dest: /root/homelab/managed.xml
+    mode: "0600"
+
+- name: Merge and model scripts
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: /root/homelab/{{ item }}
+    mode: "0700"
+  loop: [merge_config.py, resave_models.php]
+
+- name: Merge into /conf/config.xml
+  ansible.builtin.command: >-
+    /usr/local/bin/python3 /root/homelab/merge_config.py /conf/config.xml /root/homelab/managed.xml
+    {{ '/root/homelab/config.check.xml' if ansible_check_mode else '/conf/config.xml' }}
+  check_mode: false
+  register: merged
+  changed_when: "'changed' in merged.stdout"
+  notify: reload opnsense
+
+- name: Validate and fill in defaults through OPNsense's models
+  ansible.builtin.command: /usr/local/bin/php /root/homelab/resave_models.php
+  args:
+    chdir: /usr/local/opnsense/mvc
+  when: merged is changed or not opnsense_marker.stat.exists
+  notify: reload opnsense
+
+- name: Apply the config before updating (DNS and routing must work)
+  ansible.builtin.meta: flush_handlers
+
+- name: Update to the latest patch release (first deploy, or --tags upgrade)
+  ansible.builtin.include_tasks: upgrade.yml
+  when: not opnsense_marker.stat.exists or 'upgrade' in ansible_run_tags
+  tags: [upgrade]
+
+- name: Plugins
+  ansible.builtin.shell: pkg info -e {{ item }} || { pkg install -y {{ item }} >/dev/null && echo installed; }
+  loop: "{{ opnsense_plugins }}"
+  register: plugins
+  changed_when: "'installed' in plugins.stdout"
+
+- name: Fill in defaults of the new plugins' settings
+  ansible.builtin.command: /usr/local/bin/php /root/homelab/resave_models.php
+  args:
+    chdir: /usr/local/opnsense/mvc
+  when: plugins is changed
+  notify: [reload opnsense, reload caddy]
+
+- name: Reverse proxy routes and global options
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: /usr/local/etc/caddy/caddy.d/{{ item }}
+    mode: "0644"
+  loop: [homelab.global, homelab.conf]
+  notify: reload caddy
