@@ -56,8 +56,8 @@ D.'s device ── WireGuard 10.99.0.0/24 ── OPNsense ── SSH :22 ── 
 - `make deploy` / `make check` open the same connection first (`make bastion`) and ask for the
   code if it isn't open. Ansible reaches the Debian VMs through it (`group_vars/debian.yml`).
 - Close it early: `ssh -O exit bastion`.
-- Locked out after failed logins: sshd refuses your address for up to 30 minutes
-  (`PerSourcePenalties`). Wait, or restart sshd from the Proxmox console.
+- Locked out after failed logins: sshd refuses your address for up to 2 minutes
+  (`PerSourcePenalties`, shows as `Connection reset by peer`). Wait, then try again.
 - Lost the TOTP app: the seed is in `secrets.sops.yaml`; add it again. A new seed:
   `mise exec -- sops set secrets.sops.yaml '["BASTION_ADMIN_TOTP_SECRET"]' "\"$(openssl rand 20 | base32)\""`,
   then `make deploy`.
