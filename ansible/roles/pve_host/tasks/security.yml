@@ -10,9 +10,11 @@
     validate: sshd -t -f %s
   notify: reload sshd
 
+# /etc/pve is pmxcfs, which refuses Ansible's temp-file-and-rename, so stage the file in
+# /root and copy it over in place.
 - name: Host firewall rules (SSH, web UI and ping from the LAN only)
   ansible.builtin.copy:
-    dest: /etc/pve/firewall/cluster.fw
+    dest: /root/.cluster.fw
     content: |
       # Managed by Ansible (pve_host)
       [OPTIONS]
@@ -24,12 +26,14 @@
       IN SSH(ACCEPT) -source {{ mgmt_sources }} -log nolog
       IN ACCEPT -source {{ mgmt_sources }} -p tcp -dport 8006 -log nolog
       IN Ping(ACCEPT) -source {{ mgmt_sources }} -log nolog
-  register: fw
+    mode: "0600"
 
-- name: Check the firewall rules compile
-  ansible.builtin.command: pve-firewall compile
-  changed_when: false
-  when: fw.changed
+- name: Install the firewall rules and check they compile
+  ansible.builtin.shell: |
+    cmp -s /root/.cluster.fw /etc/pve/firewall/cluster.fw && exit 0
+    cp /root/.cluster.fw /etc/pve/firewall/cluster.fw && pve-firewall compile >/dev/null && echo changed
+  register: fw
+  changed_when: "'changed' in fw.stdout"
 
 - name: API role for OpenTofu (least privilege)
   ansible.builtin.shell: |

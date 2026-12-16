@@ -47,7 +47,9 @@
 - name: Admin SSH keys for root (/root/.ssh/authorized_keys links here, cluster fs)
   ansible.builtin.lineinfile:
     path: /etc/pve/priv/authorized_keys
+    regexp: "^{{ item.split()[:2] | join(' ') | regex_escape }}( |$)"
     line: "{{ item }}"
+    unsafe_writes: true
   loop: "{{ admin_ssh_keys }}"
 
 # Re-run after proxmox-widget-toolkit updates: the package restores the original file.
