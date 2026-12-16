@@ -24,7 +24,7 @@ admin VPN 10.99.0.0/24 ───────── wg0 10.99.0.1     ┘
 | lab → firewall | DNS only |
 | lab → internet | yes (NAT on 192.168.0.4) |
 | lab → home LAN, servers, VPN | blocked and logged |
-| admin VPN → servers, lab, firewall | yes |
+| admin VPN → servers, lab, firewall | yes (SSH into servers only via the [bastion](bastion.md)) |
 
 No DHCP anywhere: every machine has a static address (cloud-init). No IPv6.
 

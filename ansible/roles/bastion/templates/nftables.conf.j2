@@ -1,0 +1,24 @@
+#!/usr/sbin/nft -f
+# Managed by Ansible (roles/bastion).
+flush ruleset
+
+table inet filter {
+  chain input {
+    type filter hook input priority filter; policy drop;
+    iif lo accept
+    ct state established,related accept
+    ct state invalid drop
+    meta l4proto icmp accept
+    ip saddr { {{ bastion_allowed_sources | join(', ') }} } tcp dport 22 accept
+    limit rate 10/minute log prefix "bastion-drop: "
+  }
+
+  chain output {
+    type filter hook output priority filter; policy accept;
+    # Jumps (sshd only forwards to port 22): servers net only, never the firewall itself.
+    tcp dport 22 ct state new ip daddr {{ homelab_networks.servers.gateway }} log prefix "bastion-deny: " drop
+    tcp dport 22 ct state new ip daddr != {{ homelab_networks.servers.cidr }} log prefix "bastion-deny: " drop
+    # Audit trail: every jump (who is in the sshd log just before, same second).
+    tcp dport 22 ct state new log prefix "bastion-jump: " level info accept
+  }
+}

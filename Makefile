@@ -3,7 +3,12 @@ RUN   := bash $(CURDIR)/scripts/with-secrets
 STACK ?= base
 TOFU  := $(RUN) tofu -chdir=tofu/stacks/$(STACK)
 
-.PHONY: init plan apply check deploy lint
+# Shared SSH connection to the bastion (docs/bastion.md). Ansible reaches every Debian VM
+# through it, so the TOTP code is typed once per hour, here, not inside Ansible.
+BASTION := ssh -o ControlMaster=auto -o ControlPersist=1h -o StrictHostKeyChecking=accept-new \
+    -o ControlPath=~/.ssh/homelab-bastion.sock admin@10.10.10.13
+
+.PHONY: init plan apply bastion check deploy lint
 
 init:    ## download providers for STACK
 	$(TOFU) init
@@ -14,10 +19,14 @@ plan:    ## show what OpenTofu would change in STACK (default: base)
 apply:   ## apply STACK (commit tofu/stacks/$(STACK)/terraform.tfstate after)
 	$(TOFU) apply
 
-check:   ## dry-run Ansible against the host and VMs
+bastion: ## open the shared bastion connection (asks for the TOTP code at most once an hour)
+	@$(BASTION) -O check 2>/dev/null || $(BASTION) -fN || \
+	  echo "Bastion not reachable: the Debian VMs will fail, the host and firewall still run."
+
+check: bastion ## dry-run Ansible against the host and VMs
 	cd ansible && $(RUN) ansible-playbook site.yml --check --diff
 
-deploy:  ## configure the host and VMs
+deploy: bastion ## configure the host and VMs
 	cd ansible && $(RUN) ansible-playbook site.yml
 
 lint:    ## offline checks (also run in CI)

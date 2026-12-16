@@ -16,7 +16,7 @@ How this repo is laid out and how a service adds its piece. Read this before bui
 | `tofu/stacks/_common/` | Provider, state encryption, variables. Symlinked into every stack. |
 | `tofu/modules/debian-vms/` | Builds all Debian VMs of one service from `hosts.yml`. |
 | `secrets.sops.yaml` | Repo secrets, encrypted with SOPS + age. |
-| `docs/` | This page, [security](security.md), [state](STATE.md), [install](proxmox-install.md), [opnsense](opnsense.md), [pki](pki.md). |
+| `docs/` | This page, [security](security.md), [state](STATE.md), [install](proxmox-install.md), [opnsense](opnsense.md), [pki](pki.md), [bastion](bastion.md). |
 
 Separate stacks mean separate state files, so threads working on different services never
 overwrite each other's state. Only one person or thread applies a given stack at a time.
@@ -89,6 +89,8 @@ The home router can't route to 10.10.10.0/24, so home devices only ever talk to 
 - A service adds its route to `ansible/group_vars/all/proxy.yml`. The OPNsense role turns
   that list into Caddy sites and DNS records. Details: [opnsense](opnsense.md#reverse-proxy-how-a-service-registers).
 - Admin access (SSH, Ansible, RDP) goes through WireGuard on OPNsense, never through the proxy.
+  SSH into the servers net goes through the [bastion](bastion.md) (key + TOTP).
+  SSH into the servers net goes through the [bastion](bastion.md) (key + TOTP).
 - Nothing is port-forwarded on the home router.
 
 ## Secrets
