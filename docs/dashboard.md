@@ -11,7 +11,7 @@ The page is generated on every deploy, so nothing is maintained by hand:
 
 | Group | Source | Each tile |
 | --- | --- | --- |
-| Services | every route in `ansible/group_vars/all/proxy.yml` (except `home`) | link to `https://<name>.corp.dvpdev.me`, up/down dot and latency (`siteMonitor` on the backend), CPU/RAM of the VM behind it |
+| Services | every route in `ansible/group_vars/all/proxy.yml` (except `home`) | link to `https://<name>.corp.dvpdev.me`, up/down dot and latency (checked through the proxy, like a user would), CPU/RAM of the VM behind it |
 | Machines | every host in `ansible/group_vars/all/hosts.yml` | live CPU/RAM from Proxmox, click opens the VM in the Proxmox UI |
 | Infrastructure | fixed | Proxmox (VM/LXC counts, host CPU/RAM), OPNsense, iLO |
 
@@ -26,8 +26,9 @@ Add its route to `proxy.yml` as usual: it appears under Services after the next
 homelab_proxy_routes:
   - name: git
     backend: http://10.10.10.30
-    title: GitLab                 # default: the name, capitalized
-    icon: gitlab.svg              # default: dashboard_icons[name] in roles/dashboard/defaults, else mdi-web
+    title: GitLab                 # default: dashboard_tiles[name] in roles/dashboard/defaults, else the name
+    icon: gitlab.svg              # default: dashboard_tiles[name], else mdi-web
+    monitor: /users/sign_in       # path for the up/down check; default dashboard_tiles[name], else /
     description: Code and CI      # default: "<host> · <service>"
     widget:                       # optional live widget, see gethomepage.dev/widgets/services/
       type: gitlab

@@ -25,15 +25,14 @@ dashboard_pve_token: dash
 dashboard_proxy_source: "{{ homelab_networks.servers.gateway }}"
 dashboard_ssh_sources: ["{{ homelab_hosts.bastion.ip }}"] # SSH only through the bastion (docs/bastion.md)
 
-# Icons for proxy routes, by route name (names from https://dashboardicons.com or mdi-*).
-# A route can also set `icon`, `title`, `description` and `widget` itself (docs/dashboard.md).
-dashboard_icons:
-  git: gitlab.svg
-  grafana: grafana.svg
-  sso: keycloak.svg
-  nextcloud: nextcloud.svg
-  bookstack: bookstack.svg
-  bao: openbao.svg
-  ca: smallstep.svg
-  mail: mdi-email-outline
-  k3s: k3s.svg
+# Tile defaults for proxy routes, by route name: title, icon (https://dashboardicons.com
+# `<name>.svg` or `mdi-*`) and monitor (path checked through the proxy, for routes whose `/`
+# isn't public). A route can override these and add a `widget` (docs/dashboard.md).
+dashboard_tiles:
+  gitlab: { title: GitLab, icon: gitlab.svg, monitor: /users/sign_in }
+  registry: { title: Container registry, icon: mdi-package-variant-closed, monitor: /v2/ }
+  grafana: { title: Grafana, icon: grafana.svg, monitor: /api/health }
+  sso: { title: Keycloak, icon: keycloak.svg, monitor: /realms/corp/.well-known/openid-configuration }
+  nextcloud: { title: Nextcloud, icon: nextcloud.svg, monitor: /status.php }
+  bookstack: { title: BookStack, icon: bookstack.svg, monitor: /login }
+  bao: { title: OpenBao, icon: openbao.svg, monitor: /v1/sys/health }
