@@ -1,0 +1,35 @@
+# Managed by Ansible (roles/k3s). Hardened per the k3s CIS guide, see docs/security.md#k3s.
+node-ip: {{ ansible_host }}
+protect-kernel-defaults: true
+kubelet-arg:
+  - streaming-connection-idle-timeout=5m
+  - pod-max-pids=4096
+  - tls-cipher-suites=TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384,TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305,TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305
+{% if k3s_mode == 'server' %}
+tls-san:
+  - {{ inventory_hostname }}.{{ domain }}
+  - {{ ansible_host }}
+write-kubeconfig-mode: "0600"
+# Agents join with their own token (can't join as a server) in the secure K10<ca-hash> form,
+# so they verify the server's CA instead of trusting the first answer.
+agent-token-file: /etc/rancher/k3s/agent-token
+# Pod traffic between nodes is encrypted and authenticated (VXLAN would accept spoofed
+# packets from any host on the servers net).
+flannel-backend: wireguard-native
+secrets-encryption: true
+secrets-encryption-provider: secretbox
+kube-apiserver-arg:
+  - enable-admission-plugins=NodeRestriction,EventRateLimit
+  - admission-control-config-file=/var/lib/rancher/k3s/server/psa.yaml
+  - audit-policy-file=/var/lib/rancher/k3s/server/audit.yaml
+  - audit-log-path=/var/lib/rancher/k3s/server/logs/audit.log
+  - audit-log-maxage=30
+  - audit-log-maxbackup=5
+  - audit-log-maxsize=50
+  - service-account-extend-token-expiration=false
+kube-controller-manager-arg:
+  - terminated-pod-gc-threshold=100
+{% else %}
+server: https://{{ k3s_server_ip }}:6443
+token-file: /etc/rancher/k3s/agent-token
+{% endif %}

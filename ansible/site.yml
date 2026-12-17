@@ -63,3 +63,7 @@
 - name: Homepage dashboard (docs/dashboard.md)
   hosts: dash
   roles: [dashboard]
+
+- name: k3s (Kubernetes playground)
+  hosts: k3s
+  roles: [k3s]

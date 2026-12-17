@@ -1,0 +1,130 @@
+# k3s server (first host of the k3s group) and agents, hardened per the k3s CIS guide.
+# See docs/k3s.md and docs/security.md#k3s.
+
+- name: Kernel parameters the kubelet requires (protect-kernel-defaults, CIS 4.2.6)
+  ansible.builtin.copy:
+    dest: /etc/sysctl.d/90-kubelet.conf
+    content: |
+      # Managed by Ansible (roles/k3s)
+      vm.panic_on_oom=0
+      vm.overcommit_memory=1
+      kernel.panic=10
+      kernel.panic_on_oops=1
+    mode: "0644"
+  register: k3s_sysctl
+
+- name: Load kernel parameters now (the kubelet refuses to start without them)
+  ansible.builtin.command: sysctl -p /etc/sysctl.d/90-kubelet.conf
+  when: k3s_sysctl.changed
+
+- name: AppArmor (containerd confines containers with its default profile)
+  ansible.builtin.apt:
+    name: apparmor
+
+- name: k3s binary (pinned release, checksum verified)
+  ansible.builtin.get_url:
+    url: "https://github.com/k3s-io/k3s/releases/download/{{ k3s_version | urlencode }}/k3s"
+    checksum: "sha256:{{ k3s_sha256 }}"
+    dest: /usr/local/bin/k3s
+    mode: "0755"
+  notify: restart k3s
+
+- name: kubectl/crictl/ctr shortcuts
+  ansible.builtin.file:
+    src: /usr/local/bin/k3s
+    dest: "/usr/local/bin/{{ item }}"
+    state: link
+  loop: [kubectl, crictl, ctr]
+
+- name: Config directories (root only)
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0700"
+  loop: "{{ ['/etc/rancher/k3s'] + (['/var/lib/rancher/k3s/server/logs', '/var/lib/rancher/k3s/server/manifests'] if k3s_mode == 'server' else []) }}"
+
+- name: Admission (Pod Security, EventRateLimit) and audit policies
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: "/var/lib/rancher/k3s/server/{{ item }}"
+    mode: "0600"
+  loop: [psa.yaml, audit.yaml]
+  when: k3s_mode == 'server'
+  notify: restart k3s
+
+- name: Agent join secret (made once on the server)
+  ansible.builtin.shell: umask 077 && openssl rand -hex 32 > /etc/rancher/k3s/agent-token
+  args:
+    creates: /etc/rancher/k3s/agent-token
+  when: k3s_mode == 'server'
+
+- name: k3s config
+  ansible.builtin.template:
+    src: config.yaml.j2
+    dest: /etc/rancher/k3s/config.yaml
+    mode: "0600"
+  notify: restart k3s
+
+- name: k3s systemd unit
+  ansible.builtin.template:
+    src: k3s.service.j2
+    dest: /etc/systemd/system/k3s.service
+    mode: "0644"
+  notify: restart k3s
+
+- name: Start the server
+  ansible.builtin.systemd_service:
+    name: k3s
+    enabled: true
+    state: started
+    daemon_reload: true
+  when: k3s_mode == 'server'
+
+- name: Wait for the API
+  ansible.builtin.command: kubectl get --raw /readyz
+  register: k3s_ready
+  until: k3s_ready.rc == 0
+  retries: 30
+  delay: 5
+  changed_when: false
+  when: k3s_mode == 'server'
+
+- name: Read the agent token in its secure form (pins the server CA)
+  ansible.builtin.slurp:
+    src: /var/lib/rancher/k3s/server/agent-token
+  register: k3s_agent_token
+  delegate_to: "{{ k3s_server }}"
+  run_once: true
+
+- name: Agent token on the agents
+  ansible.builtin.copy:
+    content: "{{ k3s_agent_token.content | b64decode }}"
+    dest: /etc/rancher/k3s/agent-token
+    mode: "0600"
+  when: k3s_mode == 'agent'
+  notify: restart k3s
+
+- name: Start the agents
+  ansible.builtin.systemd_service:
+    name: k3s
+    enabled: true
+    state: started
+    daemon_reload: true
+  when: k3s_mode == 'agent'
+
+- name: Policies, namespaces and D.'s admin binding (k3s applies the manifests dir)
+  ansible.builtin.template:
+    src: homelab-policies.yaml.j2
+    dest: /var/lib/rancher/k3s/server/manifests/homelab-policies.yaml
+    mode: "0600"
+  when: k3s_mode == 'server'
+
+- name: Certificate files root-only (CIS 1.1.20; k3s writes them 0644)
+  ansible.builtin.shell: find /var/lib/rancher/k3s/server/tls -name '*.crt' -perm /077 -print -exec chmod 600 {} +
+  register: k3s_crt_perms
+  changed_when: k3s_crt_perms.stdout != ''
+  when: k3s_mode == 'server'
+
+- name: D.'s kubeconfig
+  ansible.builtin.import_tasks: kubeconfig.yml
+  when: k3s_mode == 'server'

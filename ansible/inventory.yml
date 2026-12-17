@@ -26,6 +26,10 @@ all:
         bastions:
           hosts:
             bastion:
+        k3s: # first host is the server (control plane), the rest are agents
+          hosts:
+            k3s01:
+            k3s02:
     windows: # WinRM over HTTPS, reached over the admin WireGuard on OPNsense
       hosts:
         dc01:
