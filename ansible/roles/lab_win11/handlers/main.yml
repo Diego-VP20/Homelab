@@ -1,0 +1,6 @@
+# New args only take effect on a cold start. Shut down cleanly (ACPI), never mid-install.
+- name: restart lab-win11
+  ansible.builtin.shell: |
+    if qm status {{ lab_win11.vmid }} | grep -q running && [ -e {{ lab_win11_marker }} ]; then
+      qm shutdown {{ lab_win11.vmid }} --timeout 300 && qm start {{ lab_win11.vmid }}
+    fi

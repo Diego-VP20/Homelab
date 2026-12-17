@@ -1,0 +1,63 @@
+# First logon of lab-win11 (roles/lab_win11). Runs once from the answer-file CD, which is
+# deleted afterwards: it holds D.'s product key. Ends with a reboot into a one-shot startup
+# task that activates Windows and powers the VM off, which tells Ansible Setup is done.
+$ErrorActionPreference = 'Continue'
+Start-Transcript -Path C:\Windows\Temp\firstlogon.log   # no secrets are printed below
+
+# Remote access only from the admin VPN: RDP with NLA, OpenSSH with keys only.
+Set-ItemProperty 'HKLM:\System\CurrentControlSet\Control\Terminal Server' fDenyTSConnections 0
+Set-ItemProperty 'HKLM:\System\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' UserAuthentication 1
+Get-NetFirewallRule -Group '@FirewallAPI.dll,-28752' | Set-NetFirewallRule -Enabled True -RemoteAddress {{ lab_win11_admin_from }}
+
+Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0
+$sshd = 'C:\ProgramData\ssh'
+New-Item -ItemType Directory -Force $sshd | Out-Null
+@'
+{{ admin_ssh_keys | join('\n') }}
+'@ | Set-Content -Encoding ascii "$sshd\administrators_authorized_keys"
+icacls "$sshd\administrators_authorized_keys" /inheritance:r /grant 'Administrators:F' /grant 'SYSTEM:F'
+Set-Service sshd -StartupType Automatic
+Start-Service sshd   # creates sshd_config on first start
+(Get-Content "$sshd\sshd_config") -replace '^#?PasswordAuthentication .*', 'PasswordAuthentication no' |
+  Set-Content -Encoding ascii "$sshd\sshd_config"
+Restart-Service sshd
+Get-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -ErrorAction SilentlyContinue |
+  Set-NetFirewallRule -Profile Any -RemoteAddress {{ lab_win11_admin_from }}   # rule is Private-only by default; the lab net is Public
+
+# Windows keeps a copy of the answer file (passwords are blanked, but delete it anyway) and
+# AutoLogon may leave the password in the registry.
+Remove-Item -Force -ErrorAction SilentlyContinue C:\Windows\Panther\unattend.xml, C:\Windows\Panther\Unattend\unattend.xml
+Remove-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon' -Name DefaultPassword, AutoAdminLogon -ErrorAction SilentlyContinue
+
+# A desktop that never sleeps: the VM now has S3/S4 like a real PC, but a sleeping VM is
+# unreachable over RDP until someone wakes it on the Proxmox console.
+powercfg /change standby-timeout-ac 0
+powercfg /change hibernate-timeout-ac 0
+
+# Setup leaves "QEMU DVD-ROM" entries behind (the install CDs). Once the CDs are gone, a
+# startup task removes those ghost devices from the registry and then deletes itself.
+$cleanup = {
+  $qemu = Get-PnpDevice | Where-Object InstanceId -match 'CDROM&VEN_QEMU'
+  if (-not ($qemu | Where-Object Present)) {
+    $qemu | ForEach-Object { pnputil /remove-device $_.InstanceId | Out-Null }
+    Unregister-ScheduledTask RemoveGhostDevices -Confirm:$false
+  }
+}
+$enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($cleanup.ToString()))
+Register-ScheduledTask RemoveGhostDevices -Action (New-ScheduledTaskAction -Execute powershell.exe -Argument "-NoProfile -EncodedCommand $enc") `
+  -Trigger (New-ScheduledTaskTrigger -AtStartup) -User SYSTEM -RunLevel Highest -Force
+
+# One-shot startup task: activate (the key is already installed then), delete itself, power off.
+$finish = 'cscript //B C:\Windows\System32\slmgr.vbs /ato; schtasks /Delete /TN FinishSetup /F; shutdown /s /t 5'
+$action = New-ScheduledTaskAction -Execute powershell.exe -Argument "-NoProfile -Command `"Start-Sleep 60; $finish`""
+Register-ScheduledTask FinishSetup -Action $action -Trigger (New-ScheduledTaskTrigger -AtStartup) -User SYSTEM -RunLevel Highest -Force
+Stop-Transcript
+
+# D.'s key. On a Pro image this upgrades the edition to Enterprise (changepk reboots itself).
+$key = '{{ lookup('file', lab_win11_key_file) | trim }}'
+if ((Get-CimInstance Win32_OperatingSystem).Caption -match 'Enterprise') {
+  cscript //B C:\Windows\System32\slmgr.vbs /ipk $key
+} else {
+  changepk.exe /ProductKey $key
+}
+shutdown /r /t 60

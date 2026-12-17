@@ -16,6 +16,7 @@ How this repo is laid out and how a service adds its piece. Read this before bui
 | `tofu/stacks/_common/` | Provider, state encryption, variables. Symlinked into every stack. |
 | `tofu/modules/debian-vms/` | Builds all Debian VMs of one service from `hosts.yml`. |
 | `secrets.sops.yaml` | Repo secrets, encrypted with SOPS + age. |
+| `docs/` | This page, [security](security.md), [state](STATE.md), [install](proxmox-install.md), [opnsense](opnsense.md), [lab-win11](lab-win11.md). |
 | `docs/` | This page, [security](security.md), [state](STATE.md), [install](proxmox-install.md), [opnsense](opnsense.md), [pki](pki.md), [bastion](bastion.md), [dc01](dc01.md), [sso](sso.md), [monitoring](monitoring.md), [cloud-wiki](cloud-wiki.md), [dashboard](dashboard.md). |
 
 Separate stacks mean separate state files, so threads working on different services never

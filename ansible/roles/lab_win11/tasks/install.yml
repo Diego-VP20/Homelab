@@ -1,0 +1,90 @@
+# First install: Windows Setup runs unattended from D.'s ISO plus an answer-file CD.
+# The last first-logon command shuts the VM down, which tells us Setup is done. Then the CDs
+# come out, the answer file (it holds the password and product key) is deleted, and a
+# "clean-install" snapshot is taken.
+- name: Check the ISO setting
+  ansible.builtin.assert:
+    that: [lab_win11_iso | length > 0]
+    fail_msg: Set LAB_WIN11_ISO (or -e lab_win11_iso=...) to the Windows 11 ISO.
+
+- name: Windows ISO onto the host
+  ansible.builtin.copy:
+    src: "{{ lab_win11_iso }}"
+    dest: /var/lib/vz/template/iso/win11-x64-en-us.iso
+    mode: "0644"
+
+- name: ISO checksum
+  ansible.builtin.stat:
+    path: /var/lib/vz/template/iso/win11-x64-en-us.iso
+    checksum_algorithm: sha256
+  register: iso
+
+- name: ISO matches the pinned checksum
+  ansible.builtin.assert:
+    that: iso.stat.checksum == lab_win11_iso_sha256
+    fail_msg: The ISO is not the one pinned in lab_win11_iso_sha256.
+
+- name: Answer-file folder (holds secrets until the end)
+  ansible.builtin.file:
+    path: /root/lab-win11/cd
+    state: directory
+    mode: "0700"
+
+- name: Answer file and first-logon script
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: /root/lab-win11/cd/{{ item }}
+    mode: "0600"
+  loop: [autounattend.xml, firstlogon.ps1]
+  no_log: true
+
+- name: Answer-file CD
+  ansible.builtin.shell: |
+    set -e
+    iso=/var/lib/vz/template/iso/lab-win11-unattend.iso
+    genisoimage -quiet -J -R -V UNATTEND -o "$iso" /root/lab-win11/cd
+    chmod 600 "$iso"
+
+- name: CDs in, boot from the empty disk first, then the Windows CD
+  ansible.builtin.command:
+    argv: [qm, set, "{{ lab_win11.vmid }}",
+           --ide0, "local:iso/win11-x64-en-us.iso,media=cdrom",
+           --ide2, "local:iso/lab-win11-unattend.iso,media=cdrom",
+           --boot, "order=sata0;ide0"]
+
+# The Windows CD asks "Press any key to boot from CD or DVD" a few seconds after power-on.
+# Only press keys for 15 s: later, Enter would hit Setup's focused "Cancel" button.
+- name: Start and press Enter through the CD prompt
+  ansible.builtin.shell: |
+    qm start {{ lab_win11.vmid }}
+    for i in $(seq 15); do qm sendkey {{ lab_win11.vmid }} ret 2>/dev/null; sleep 1; done
+
+- name: Wait for Setup to finish (the VM powers off, up to 2 h)
+  ansible.builtin.command: qm status {{ lab_win11.vmid }}
+  register: st
+  until: "'stopped' in st.stdout"
+  retries: 240
+  delay: 30
+  changed_when: false
+
+- name: CDs out, boot from disk
+  ansible.builtin.command:
+    argv: [qm, set, "{{ lab_win11.vmid }}", --delete, "ide0,ide2", --boot, order=sata0]
+
+- name: Delete the answer file and its CD
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop: [/root/lab-win11, /var/lib/vz/template/iso/lab-win11-unattend.iso]
+
+- name: Snapshot of the fresh install
+  ansible.builtin.command: qm snapshot {{ lab_win11.vmid }} clean-install --description "Fresh unattended install"
+
+- name: Start
+  ansible.builtin.command: qm start {{ lab_win11.vmid }}
+
+- name: Marker
+  ansible.builtin.copy:
+    dest: "{{ lab_win11_marker }}"
+    content: "installed {{ now(utc=true).isoformat() }}\n"
+    mode: "0644"
