@@ -16,7 +16,7 @@ How this repo is laid out and how a service adds its piece. Read this before bui
 | `tofu/stacks/_common/` | Provider, state encryption, variables. Symlinked into every stack. |
 | `tofu/modules/debian-vms/` | Builds all Debian VMs of one service from `hosts.yml`. |
 | `secrets.sops.yaml` | Repo secrets, encrypted with SOPS + age. |
-| `docs/` | This page, [security](security.md), [state](STATE.md), [install](proxmox-install.md), [opnsense](opnsense.md), [pki](pki.md), [bastion](bastion.md), [dc01](dc01.md), [sso](sso.md), [monitoring](monitoring.md). |
+| `docs/` | This page, [security](security.md), [state](STATE.md), [install](proxmox-install.md), [opnsense](opnsense.md), [pki](pki.md), [bastion](bastion.md), [dc01](dc01.md), [sso](sso.md), [monitoring](monitoring.md), [cloud-wiki](cloud-wiki.md). |
 
 Separate stacks mean separate state files, so threads working on different services never
 overwrite each other's state. Only one person or thread applies a given stack at a time.
@@ -57,8 +57,8 @@ points (disks are thin on ZFS). Keep 250 to 300 GB of the SSD actually free.
 | git | 10.10.10.30 | 130 | Debian | GitLab |
 | runner | 10.10.10.31 | 131 | Debian | GitLab runner |
 | bao | 10.10.10.32 | 132 | Debian | OpenBao |
-| cloud | 10.10.10.40 | 140 | Debian | Nextcloud |
-| wiki | 10.10.10.41 | 141 | Debian | Wiki |
+| cloud | 10.10.10.40 | 140 | Debian | Nextcloud (route `nextcloud`) |
+| wiki | 10.10.10.41 | 141 | Debian | BookStack wiki (route `bookstack`) |
 | mail | 10.10.10.45 | 145 | Debian | Postfix + Dovecot (internal only) |
 | k3s01, k3s02 | 10.10.10.50, .51 | 150, 151 | Debian | k3s |
 | win11 | 10.10.10.60 | 160 | Windows 11 Ent. | optional domain-joined client |
@@ -137,6 +137,8 @@ The home router can't route to 10.10.10.0/24, so home devices only ever talk to 
    ```bash
    mkdir tofu/stacks/<name> && ln -s ../_common/versions.tf ../_common/variables.tf tofu/stacks/<name>/
    ```
+   A host that keeps data gets `data_disk_gb` in `hosts.yml` (second disk, mounted at `/srv` by
+   `roles/data_disk`). Firewall the VM with `modules/vm-firewall` (see `tofu/stacks/cloud`).
    For Debian hosts, `main.tf` is just:
    ```hcl
    module "vms" {
