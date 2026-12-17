@@ -394,6 +394,7 @@
 - name: Keep the local admin password in step with SOPS
   ansible.builtin.command:
     cmd: grafana cli --homepath /usr/share/grafana --config /etc/grafana/grafana.ini admin reset-admin-password --password-from-stdin
+    chdir: /usr/share/grafana # grafana cli panics when it cannot read the working directory
     stdin: "{{ lookup('env', 'GRAFANA_ADMIN_PASSWORD') }}"
   become_user: grafana
   when: grafana_env is changed
