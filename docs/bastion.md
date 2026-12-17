@@ -37,6 +37,7 @@ D.'s device ── WireGuard 10.99.0.0/24 ── OPNsense ── SSH :22 ── 
      ControlMaster auto
      ControlPath ~/.ssh/homelab-bastion.sock
      ControlPersist 1h
+     ServerAliveInterval 15
 
    Host 10.10.10.13 bastion.corp.dvpdev.me
      ProxyJump none
@@ -56,6 +57,9 @@ D.'s device ── WireGuard 10.99.0.0/24 ── OPNsense ── SSH :22 ── 
 - `make deploy` / `make check` open the same connection first (`make bastion`) and ask for the
   code if it isn't open. Ansible reaches the Debian VMs through it (`group_vars/debian.yml`).
 - Close it early: `ssh -O exit bastion`.
+- After a firewall deploy (it reloads, dropping open connections) the shared connection is
+  dead: `ssh -O exit bastion`, then `ssh bastion` again. With `ServerAliveInterval` a dead
+  connection closes by itself within about 45 seconds instead of hanging.
 - Locked out after failed logins: sshd refuses your address for up to 2 minutes
   (`PerSourcePenalties`, shows as `Connection reset by peer`). Wait, then try again.
 - Lost the TOTP app: the seed is in `secrets.sops.yaml`; add it again. A new seed:

@@ -5,7 +5,10 @@ TOFU  := $(RUN) tofu -chdir=tofu/stacks/$(STACK)
 
 # Shared SSH connection to the bastion (docs/bastion.md). Ansible reaches every Debian VM
 # through it, so the TOTP code is typed once per hour, here, not inside Ansible.
+# ServerAliveInterval: a connection cut by a firewall reload fails within ~45 s instead of
+# leaving a master that looks alive and hangs every jump.
 BASTION := ssh -o ControlMaster=auto -o ControlPersist=1h -o StrictHostKeyChecking=accept-new \
+    -o ServerAliveInterval=15 -o IdentitiesOnly=yes -i ~/.ssh/id_ed25519 \
     -o ControlPath=~/.ssh/homelab-bastion.sock admin@10.10.10.13
 
 .PHONY: init plan apply deps bastion check deploy lint
