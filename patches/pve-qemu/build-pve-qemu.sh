@@ -91,6 +91,10 @@ UPV="$(dpkg-parsechangelog -S Version | sed 's/-[^-]*$//')"   # upstream part, e
 BD="pve-qemu-kvm-${UPV}"
 echo "build dir: $BD"
 make "$BD" </dev/null
+# qemu builds with ./configure --disable-download, so its meson subprojects must be present.
+# Proxmox fetches them only during initial submodule init (skipped here, as the clone already
+# had qemu/configure); download them directly in the prepared build tree, after make's git clean.
+( cd "$BD" && meson subprojects download )
 ( cd "$BD" && dpkg-buildpackage -b -us -uc )
 echo "::endgroup::"
 
