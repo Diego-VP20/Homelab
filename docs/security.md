@@ -250,3 +250,28 @@ Homepage v2.10.0 and its published advisories.
 | D7 | The VM listens on 3000 and 22 to the whole servers net. | Lateral movement from another service. | nftables, policy drop: 3000 only from the proxy (10.10.10.1), SSH only from the bastion. | `templates/nftables.conf.j2` |
 | D8 | Password login has no rate limit. | Guessing the password. | Accepted for now: 44-character random password, reachable only from the home LAN/VPN; Keycloak replaces it. | follow-up (SSO) |
 | D9 | The page loads icons (jsDelivr) in the browser and weather (Open-Meteo) on the VM. | Outbound requests reveal that the lab exists. | Accepted: no data is sent beyond icon names and city-level coordinates. | `templates/widgets.yaml.j2` |
+
+## k3s
+
+Scope: the k3s playground cluster ([design](k3s.md)). Checked on 2026-12-16 against
+k3s v1.37.3+k3s1 (latest stable), the k3s CIS hardening guide and the k3s security advisories.
+
+| # | Finding | Risk | Fix | Where |
+| --- | --- | --- | --- | --- |
+| K1 | The usual install is `curl https://get.k3s.io \| sh` (unpinned script, latest binary). | Supply-chain tampering, silent upgrades. | Pinned release binary, SHA-256 verified by Ansible; systemd unit and config from the repo, no install script. | `roles/k3s/defaults`, `tasks/main.yml` |
+| K2 | Known advisories: GHSA-m4hf-6vgr-75r2 (unauthenticated API DoS via TLS SAN stuffing), GHSA-jxr7-mqhw-9p98 (path traversal in etcd snapshot restore), GHSA-cxm9-4m6p-24mc (bootstrap data encrypted with an empty token). | Known holes. | Pinned version has all fixes; `tls-san-security` stays on (default) with a fixed SAN list; no etcd snapshots (SQLite); tokens are always set. Upgrade path documented. | `config.yaml.j2`, [k3s](k3s.md#operations) |
+| K3 | Secrets are stored in plain text in the datastore by default. | Anyone with a copy of the DB reads every Secret. | `secrets-encryption` with the `secretbox` provider (XSalsa20-Poly1305). The key sits on the same disk: this protects copies of the DB, not a stolen disk. | `config.yaml.j2` |
+| K4 | No pod security by default (CIS 5.2). | Privileged/host-path pods = root on the node. | Pod Security Admission `restricted` (enforce, audit, warn) cluster-wide; only `kube-system` exempt. Per-namespace relaxation is an explicit label. | `files/psa.yaml` |
+| K5 | No network policies by default (CIS 5.3.2); pods can reach every pod and the whole servers net. | A compromised playground app attacks DC, GitLab, mail. | Policies for `kube-system` (guide) and a `baseline` per namespace: in from same namespace + Traefik; out to DNS, same namespace, internet and the proxy only, never RFC1918/CGNAT/link-local. | `templates/homelab-policies.yaml.j2` |
+| K6 | No API audit log by default (CIS 1.2.16-19). | No trace of who did what. | Audit policy at Metadata level (no bodies, so no secrets in the log); health checks, leases and control-plane/node reads dropped; 30 days or 300 MB (about three weeks at idle). | `files/audit.yaml`, `config.yaml.j2` |
+| K7 | Flannel's default VXLAN (8472/udp) is unauthenticated and unencrypted on a net shared with other VMs. | Any servers-net host can inject packets into the pod network. | `flannel-backend: wireguard-native`: pod traffic between nodes encrypted and authenticated. | `config.yaml.j2` |
+| K8 | Nodes expose API, kubelet, ServiceLB (80/443) and flannel to the whole servers net. | Wide attack surface next to core services. | Proxmox VM firewall, input DROP: SSH and 6443 from VPN/bastion (6443 also between nodes), 80 from the proxy (10.10.10.1) only, 10250 and 51820/udp between nodes, ping. 443 is not open: the proxy does TLS. | `tofu/stacks/k3s/main.tf` |
+| K9 | One shared token joins servers and agents; a raw token doesn't verify the server. | A leaked agent token could add a control-plane node; MITM on join. | Separate agent token (agents only), generated on the server, never in the repo; agents get it in the `K10<ca-hash>` form that pins the server CA. | `tasks/main.yml` |
+| K10 | The default admin kubeconfig (`k3s.yaml`) is `system:masters`: it bypasses RBAC and can't be revoked. | A leaked copy is permanent cluster-admin. | D. gets a personal client cert (user `d`, 1 year, key made locally and never copied), bound to cluster-admin by a ClusterRoleBinding that revokes it. `k3s.yaml` stays root-only (0600) on k3s01. | `tasks/kubeconfig.yml` |
+| K11 | CIS host and component items k3s leaves to the operator. | Benchmark gaps. | `protect-kernel-defaults` + sysctls, kubelet streaming timeout, TLS cipher list, pod PID limit (4096), EventRateLimit, `service-account-extend-token-expiration=false`, terminated-pod GC, server certificate files 0600 (1.1.20), no default service-account token (5.1.5), AppArmor installed for containerd's default profile. | `roles/k3s` |
+| K12 | Playground workloads run on the same servers net as core services. | A compromised node is a foothold in `servers`. | Core services stay outside the cluster (design); K5 + K8 limit pods and nodes; PSA keeps pods off the node. Residual: core services must not trust the k3s IPs. | accepted |
+| K13 | Proxy → Traefik is plain HTTP inside the servers net. | Sniffing on the servers net. | Accepted (the convention for backends): TLS ends at the proxy with step-ca certificates. End-to-end TLS later via cert-manager + the step-ca ACME issuer if needed. | follow-up |
+
+Not done, on purpose: `AlwaysPullImages` (CIS marks it permissive, it breaks pre-loaded
+images); image signature or policy admission (Kyverno) is a later step if apps go beyond
+tinkering.
