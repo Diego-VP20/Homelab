@@ -5,14 +5,13 @@ gitlab_url: https://gitlab.corp.dvpdev.me
 gitlab_registry_url: https://registry.corp.dvpdev.me
 gitlab_proxy: 10.10.10.1 # OPNsense reverse proxy, the only trusted X-Forwarded-For source
 
-# Keycloak SSO (docs/sso.md). Turn on once sso.corp.dvpdev.me is live; the client secret is
-# SOPS key SSO_CLIENT_GITLAB_SECRET.
-gitlab_sso: false
+# Keycloak SSO (docs/sso.md); the client secret is SOPS key SSO_CLIENT_GITLAB_SECRET.
+gitlab_sso: true
 gitlab_sso_issuer: https://sso.corp.dvpdev.me/realms/corp
 
 # Internal Postfix (mail thread): submission with STARTTLS and AUTH as an AD service account
 # (group "Mail Users"); its password is SOPS key GITLAB_SMTP_PASSWORD. Empty host = no mail.
-gitlab_smtp_host: ""  # mail.corp.dvpdev.me once the mail server is live
+gitlab_smtp_host: mail.corp.dvpdev.me
 gitlab_smtp_port: 587
 gitlab_smtp_user: svc-gitlab
 

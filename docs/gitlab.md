@@ -38,15 +38,15 @@ cd ansible && bash ../scripts/with-secrets ansible-playbook site.yml --limit git
 
 ### SSO (Keycloak) and mail
 
-Both are written but off until their services run:
+Both are on (`gitlab_sso`, `gitlab_smtp_host` in `roles/gitlab/defaults/main.yml`):
 
-- SSO: set `gitlab_sso: true` in `roles/gitlab/defaults/main.yml` once sso.corp.dvpdev.me is up.
-  The client is registered in `group_vars/all/sso.yml`, secret `SSO_CLIENT_GITLAB_SECRET`.
-  GitLab CE can't turn Keycloak groups into admin rights: Keycloak decides who may sign in,
-  admins are promoted in GitLab by hand.
-- Mail: set `gitlab_smtp_host: mail.corp.dvpdev.me` once the mail server is up. GitLab logs in
-  as the AD account `svc-gitlab` (password `GITLAB_SMTP_PASSWORD`, created by the DC thread) on
-  port 587 with STARTTLS.
+- SSO: "Keycloak" button on the sign-in page (client in `group_vars/all/sso.yml`, secret
+  `SSO_CLIENT_GITLAB_SECRET`). Keycloak decides who may sign in and already asks for TOTP, so SSO
+  users aren't asked for a second GitLab 2FA. The first SSO login creates the GitLab user;
+  GitLab CE can't turn Keycloak groups into admin rights, so promote admins by hand
+  (Admin → Users). The local `root` login (password + GitLab 2FA) stays as the fallback.
+- Mail: GitLab sends through mail.corp.dvpdev.me:587 (STARTTLS) as the AD account `svc-gitlab`
+  (password `GITLAB_SMTP_PASSWORD`). Only corp.dvpdev.me mailboxes receive mail.
 
 ## Runner
 
