@@ -1,0 +1,56 @@
+// Managed by Ansible (roles/monitoring). Only mon has this file.
+// Every server pushes here. These endpoints accept writes only, so a compromised server
+// can't read other machines' metrics or logs (Prometheus and Loki are not reachable from
+// the servers net). Limits in Loki and Prometheus keep a noisy sender from filling the disk.
+
+prometheus.receive_http "push" {
+  http {
+    listen_address = "{{ homelab_hosts[inventory_hostname].ip }}"
+    listen_port    = 9091
+  }
+  forward_to = [prometheus.remote_write.local.receiver]
+}
+
+prometheus.remote_write "local" {
+  endpoint {
+    url = "http://127.0.0.1:9090/api/v1/write"
+  }
+}
+
+loki.source.api "push" {
+  http {
+    listen_address = "{{ homelab_hosts[inventory_hostname].ip }}"
+    listen_port    = 3100
+  }
+  use_incoming_timestamp = true
+  forward_to             = [loki.write.local.receiver]
+}
+
+// OPNsense's logs (System > Settings > Logging, managed by roles/opnsense): RFC 5424 over TCP.
+loki.source.syslog "opnsense" {
+  listener {
+    address  = "{{ homelab_hosts[inventory_hostname].ip }}:1514"
+    protocol = "tcp"
+    labels   = { job = "syslog", host = "opnsense" }
+  }
+  relabel_rules = loki.relabel.syslog.rules
+  forward_to    = [loki.write.local.receiver]
+}
+
+loki.relabel "syslog" {
+  forward_to = []
+  rule {
+    source_labels = ["__syslog_message_app_name"]
+    target_label  = "app"
+  }
+  rule {
+    source_labels = ["__syslog_message_severity"]
+    target_label  = "level"
+  }
+}
+
+loki.write "local" {
+  endpoint {
+    url = "http://127.0.0.1:3101/loki/api/v1/push"
+  }
+}

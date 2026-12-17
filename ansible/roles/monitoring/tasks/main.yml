@@ -1,0 +1,400 @@
+# mon: Prometheus, Alertmanager, Loki, Grafana, and the exporters for the Proxmox host
+# (API), iLO (Redfish) and OPNsense (node_exporter plugin). The Grafana apt repo and Alloy
+# come from roles/alloy (baseline play). Design: docs/monitoring.md.
+
+- name: Secrets are there (SOPS)
+  ansible.builtin.assert:
+    that: lookup('env', item) | length > 0
+    fail_msg: "{{ item }} is empty: see docs/monitoring.md#secrets"
+    quiet: true
+  loop: [GRAFANA_ADMIN_PASSWORD, GRAFANA_SECRET_KEY]
+
+- name: Without ~/homelab/.secrets/ilo.env the iLO exporter is left out
+  ansible.builtin.debug:
+    msg: "ILO_EXPORTER_USER/PASSWORD not set: skipping the iLO exporter (the idrac target stays down). See docs/monitoring.md#secrets"
+  when: not ilo_enabled
+
+# --- Proxmox: read-only API token for the exporter ---------------------------------------
+- name: Proxmox read-only user for the exporter (PVEAuditor on /)
+  delegate_to: pve
+  become: false
+  ansible.builtin.shell: |
+    pveum user list --output-format json | grep -q '"{{ pve_exporter_user }}"' \
+      || { pveum user add {{ pve_exporter_user }} --comment "Prometheus exporter on mon (read-only)"; echo changed; }
+    pveum acl list --output-format json | python3 -c 'import sys,json;sys.exit(0 if any(a["ugid"]=="{{ pve_exporter_user }}" and a["path"]=="/" and a["roleid"]=="PVEAuditor" for a in json.load(sys.stdin)) else 1)' \
+      || { pveum acl modify / --users {{ pve_exporter_user }} --roles PVEAuditor; echo changed; }
+  register: pve_user
+  changed_when: "'changed' in pve_user.stdout"
+
+- name: Exporter config folders
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0755"
+  loop: [/etc/pve-exporter, /etc/idrac-exporter, /etc/prometheus, /etc/prometheus/rules, /etc/alertmanager]
+
+- name: Does mon already hold a Proxmox token?
+  ansible.builtin.stat:
+    path: /etc/pve-exporter/pve.yml
+  register: pve_cfg
+
+# Proxmox shows a token's secret only once, so a new one is made only when mon has none
+# (first deploy or a rebuilt VM). The secret never leaves the two machines.
+- name: New Proxmox API token for the exporter
+  delegate_to: pve
+  become: false
+  ansible.builtin.shell: |
+    pveum user token remove {{ pve_exporter_user }} {{ pve_exporter_token }} >/dev/null 2>&1 || true
+    pveum user token add {{ pve_exporter_user }} {{ pve_exporter_token }} --privsep 0 \
+      --comment "Prometheus on mon" --output-format json
+  register: pve_token
+  when: not pve_cfg.stat.exists
+  no_log: true
+
+- name: Exporter credentials for the Proxmox API (verified against the cluster CA)
+  ansible.builtin.copy:
+    dest: /etc/pve-exporter/pve.yml
+    content: |
+      default:
+        user: {{ pve_exporter_user }}
+        token_name: {{ pve_exporter_token }}
+        token_value: {{ (pve_token.stdout | from_json).value }}
+        verify_ssl: /etc/pve-exporter/pve-root-ca.pem
+    mode: "0600"
+  when: pve_token is changed
+  no_log: true
+  notify: restart pve-exporter
+
+- name: Read the Proxmox cluster CA
+  delegate_to: pve
+  become: false
+  ansible.builtin.slurp:
+    src: /etc/pve/pve-root-ca.pem
+  register: pve_ca
+
+- name: Trust the Proxmox cluster CA (for the exporter only)
+  ansible.builtin.copy:
+    dest: /etc/pve-exporter/pve-root-ca.pem
+    content: "{{ pve_ca.content | b64decode }}"
+    mode: "0644"
+  notify: restart pve-exporter
+
+- name: Python virtualenv support
+  ansible.builtin.apt:
+    name: [python3-venv, python3-packaging]
+
+- name: Proxmox exporter (pinned, in its own virtualenv)
+  ansible.builtin.pip:
+    name: prometheus-pve-exporter=={{ pve_exporter_version }}
+    virtualenv: /opt/pve-exporter
+    virtualenv_command: python3 -m venv
+  notify: restart pve-exporter
+
+# --- iLO: Redfish exporter ---------------------------------------------------------------
+- name: iLO name -> IP (the exporter checks the certificate's name)
+  ansible.builtin.lineinfile:
+    path: /etc/hosts
+    regexp: '\s{{ ilo_name }}$'
+    line: "{{ ilo_ip }} {{ ilo_name }}"
+  when: ilo_enabled
+
+- name: iLO certificate (pinned)
+  ansible.builtin.copy:
+    src: ilo.pem
+    dest: /etc/idrac-exporter/ilo.pem
+    mode: "0644"
+  notify: restart idrac-exporter
+  when: ilo_enabled
+
+- name: iLO exporter config (read-only iLO account, kept outside the repo)
+  ansible.builtin.copy:
+    dest: /etc/idrac-exporter/idrac.yml
+    content: |
+      address: 127.0.0.1
+      port: 9348
+      timeout: 30
+      hosts:
+        {{ ilo_name }}:
+          username: {{ lookup('env', 'ILO_EXPORTER_USER') | to_json }}
+          password: {{ lookup('env', 'ILO_EXPORTER_PASSWORD') | to_json }}
+          http:
+            insecure_skip_verify: false
+            ca_file: /etc/idrac-exporter/ilo.pem
+      metrics:
+        all:
+          enabled: true
+    mode: "0600"
+  no_log: true
+  notify: restart idrac-exporter
+  when: ilo_enabled
+
+# --- Pinned binaries: Prometheus, Alertmanager, iLO exporter --------------------------------
+- name: Download Prometheus and Alertmanager (checksummed)
+  ansible.builtin.get_url:
+    url: https://github.com/prometheus/{{ item.name }}/releases/download/v{{ item.version }}/{{ item.name }}-{{ item.version }}.linux-amd64.tar.gz
+    dest: /opt/{{ item.name }}-{{ item.version }}.tar.gz
+    checksum: sha256:{{ item.sha256 }}
+    mode: "0644"
+  loop:
+    - {name: prometheus, version: "{{ prometheus_version }}", sha256: "{{ prometheus_sha256 }}"}
+    - {name: alertmanager, version: "{{ alertmanager_version }}", sha256: "{{ alertmanager_sha256 }}"}
+
+- name: Unpack them
+  ansible.builtin.unarchive:
+    src: /opt/{{ item }}.tar.gz
+    dest: /opt
+    remote_src: true
+    creates: /opt/{{ item }}.linux-amd64
+  loop: ["prometheus-{{ prometheus_version }}", "alertmanager-{{ alertmanager_version }}"]
+
+- name: Link the binaries
+  ansible.builtin.file:
+    src: /opt/{{ item.dir }}.linux-amd64/{{ item.bin }}
+    dest: /usr/local/bin/{{ item.bin }}
+    state: link
+  loop:
+    - {dir: "prometheus-{{ prometheus_version }}", bin: prometheus}
+    - {dir: "prometheus-{{ prometheus_version }}", bin: promtool}
+    - {dir: "alertmanager-{{ alertmanager_version }}", bin: alertmanager}
+    - {dir: "alertmanager-{{ alertmanager_version }}", bin: amtool}
+  notify: [restart prometheus, restart alertmanager]
+
+- name: iLO exporter binary (checksummed)
+  ansible.builtin.get_url:
+    url: https://github.com/mrlhansen/idrac_exporter/releases/download/v{{ idrac_exporter_version }}/idrac_exporter-v{{ idrac_exporter_version }}-linux-amd64
+    dest: /usr/local/bin/idrac_exporter
+    checksum: sha256:{{ idrac_exporter_sha256 }}
+    mode: "0755"
+  notify: restart idrac-exporter
+  when: ilo_enabled
+
+# --- Prometheus and Alertmanager -----------------------------------------------------------
+- name: Alert rules (files/alerts/*.yml, checked with promtool)
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: /etc/prometheus/rules/{{ item | basename }}
+    mode: "0644"
+    validate: /usr/local/bin/promtool check rules %s
+  with_fileglob: alerts/*.yml
+  notify: reload prometheus
+
+- name: Prometheus config (checked with promtool)
+  ansible.builtin.template:
+    src: prometheus.yml.j2
+    dest: /etc/prometheus/prometheus.yml
+    mode: "0644"
+    validate: /usr/local/bin/promtool check config --syntax-only %s
+  notify: reload prometheus
+
+- name: Alertmanager config (holds the SMTP password, checked with amtool)
+  ansible.builtin.template:
+    src: alertmanager.yml.j2
+    dest: /etc/alertmanager/alertmanager.yml
+    mode: "0600"
+    validate: /usr/local/bin/amtool check-config %s
+  no_log: true
+  notify: restart alertmanager
+
+- name: Services (hardened systemd units, no fixed user, secrets as credentials)
+  ansible.builtin.template:
+    src: unit.service.j2
+    dest: /etc/systemd/system/{{ item.name }}.service
+    mode: "0644"
+  loop: "{{ monitoring_units }}"
+  loop_control:
+    label: "{{ item.name }}"
+  notify: "restart {{ item.name }}"
+  when: item.name != 'idrac-exporter' or ilo_enabled
+  vars:
+    monitoring_units:
+      - name: prometheus
+        desc: Prometheus
+        state: true
+        reload: true
+        exec: >-
+          /usr/local/bin/prometheus --config.file=/etc/prometheus/prometheus.yml
+          --storage.tsdb.path=/var/lib/prometheus
+          --storage.tsdb.retention.time={{ monitoring_retention }}
+          --storage.tsdb.retention.size={{ prometheus_retention_size }}
+          --web.listen-address=:9090
+          --web.external-url=http://{{ inventory_hostname }}.{{ domain }}:9090/
+          --web.enable-remote-write-receiver
+      - name: alertmanager
+        desc: Prometheus Alertmanager
+        state: true
+        cred: /etc/alertmanager/alertmanager.yml
+        exec: >-
+          /usr/local/bin/alertmanager --config.file=${CREDENTIALS_DIRECTORY}/alertmanager.yml
+          --storage.path=/var/lib/alertmanager
+          --web.listen-address=:9093
+          --web.external-url=http://{{ inventory_hostname }}.{{ domain }}:9093/
+          --cluster.listen-address=
+      - name: idrac-exporter
+        desc: Redfish exporter for iLO
+        cred: /etc/idrac-exporter/idrac.yml
+        exec: /usr/local/bin/idrac_exporter -config ${CREDENTIALS_DIRECTORY}/idrac.yml
+      - name: pve-exporter
+        desc: Proxmox VE exporter
+        cred: /etc/pve-exporter/pve.yml
+        exec: >-
+          /opt/pve-exporter/bin/pve_exporter --config.file ${CREDENTIALS_DIRECTORY}/pve.yml
+          --web.listen-address 127.0.0.1:9221
+
+- name: Services running
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    enabled: true
+    state: started
+    daemon_reload: true
+  loop: "{{ ['prometheus', 'alertmanager', 'pve-exporter'] + (['idrac-exporter'] if ilo_enabled else []) }}"
+
+# --- Loki ----------------------------------------------------------------------------------
+- name: Loki
+  ansible.builtin.apt:
+    name: loki
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Loki data folder
+  ansible.builtin.file:
+    path: /var/lib/loki
+    state: directory
+    owner: loki
+    mode: "0750"
+  notify: restart loki
+
+- name: Loki config (localhost only; pushes come in through Alloy)
+  ansible.builtin.template:
+    src: loki.yml.j2
+    dest: /etc/loki/config.yml
+    mode: "0644"
+  notify: restart loki
+
+- name: Loki running
+  ansible.builtin.systemd_service:
+    name: loki
+    enabled: true
+    state: started
+
+# --- Alloy on mon: push-only receivers for every server, and syslog from OPNsense ----------
+- name: Receivers (servers can push metrics and logs, but never read them)
+  ansible.builtin.template:
+    src: receivers.alloy.j2
+    dest: /etc/alloy/receivers.alloy
+    mode: "0644"
+  notify: reload alloy
+
+# --- Grafana -------------------------------------------------------------------------------
+- name: Grafana
+  ansible.builtin.apt:
+    name: grafana
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Grafana settings and secrets (environment file, root only)
+  ansible.builtin.template:
+    src: grafana.env.j2
+    dest: /etc/grafana/homelab.env
+    mode: "0600"
+  no_log: true
+  register: grafana_env
+  notify: restart grafana
+
+- name: Grafana unit drop-in folder
+  ansible.builtin.file:
+    path: /etc/systemd/system/grafana-server.service.d
+    state: directory
+    mode: "0755"
+
+- name: Grafana reads the environment file
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/grafana-server.service.d/homelab.conf
+    content: |
+      # Managed by Ansible (monitoring)
+      [Service]
+      EnvironmentFile=/etc/grafana/homelab.env
+    mode: "0644"
+  notify: restart grafana
+
+- name: Grafana data sources
+  ansible.builtin.template:
+    src: grafana-datasources.yml.j2
+    dest: /etc/grafana/provisioning/datasources/homelab.yml
+    mode: "0644"
+  notify: restart grafana
+
+- name: Grafana dashboard provider
+  ansible.builtin.copy:
+    dest: /etc/grafana/provisioning/dashboards/homelab.yml
+    content: |
+      # Managed by Ansible (monitoring). Dashboards are code: UI changes can't be saved over them.
+      apiVersion: 1
+      providers:
+        - name: homelab
+          folder: Homelab
+          type: file
+          disableDeletion: true
+          allowUiUpdates: false
+          options:
+            path: /var/lib/grafana/dashboards
+    mode: "0644"
+  notify: restart grafana
+
+- name: Dashboard folders
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0755"
+  loop: [/var/lib/grafana/dashboards, /var/lib/grafana/dashboards-src]
+
+- name: Download pinned dashboards
+  ansible.builtin.get_url:
+    url: "{{ item.url if 'url' in item else 'https://grafana.com/api/dashboards/' ~ item.id ~ '/revisions/' ~ item.revision ~ '/download' }}"
+    dest: /var/lib/grafana/dashboards-src/{{ item.name }}.json
+    checksum: sha256:{{ item.sha256 }}
+    mode: "0644"
+  loop: "{{ grafana_gnet_dashboards + grafana_url_dashboards }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Read them
+  ansible.builtin.slurp:
+    src: /var/lib/grafana/dashboards-src/{{ item.name }}.json
+  loop: "{{ grafana_gnet_dashboards + grafana_url_dashboards }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: dashboards_src
+
+- name: Install them, pointed at our Prometheus
+  ansible.builtin.copy:
+    dest: /var/lib/grafana/dashboards/{{ item.item.name }}.json
+    content: "{{ item.content | b64decode | replace('${DS_PROMETHEUS}', 'prometheus') }}"
+    mode: "0644"
+  loop: "{{ dashboards_src.results }}"
+  loop_control:
+    label: "{{ item.item.name }}"
+
+- name: Own dashboards (files/dashboards/*.json)
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: /var/lib/grafana/dashboards/{{ item | basename }}
+    mode: "0644"
+  with_fileglob: dashboards/*.json
+
+- name: Grafana running
+  ansible.builtin.systemd_service:
+    name: grafana-server
+    enabled: true
+    state: started
+
+- name: Apply config changes before the password step
+  ansible.builtin.meta: flush_handlers
+
+# The admin password from the environment only counts on Grafana's very first start.
+- name: Keep the local admin password in step with SOPS
+  ansible.builtin.command:
+    cmd: grafana cli --homepath /usr/share/grafana --config /etc/grafana/grafana.ini admin reset-admin-password --password-from-stdin
+    stdin: "{{ lookup('env', 'GRAFANA_ADMIN_PASSWORD') }}"
+  become_user: grafana
+  when: grafana_env is changed
+  no_log: true
