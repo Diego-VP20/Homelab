@@ -4,6 +4,14 @@
 {% set bhost = homelab_hosts | dict2items | selectattr('value.ip', 'equalto', bip) | map(attribute='key') | first | default('') %}
 
 {{ r.name }}.{{ domain }} {
+{% if r.public_paths is defined %}
+	# Everyone gets public_paths; everything else only from the admin VPN.
+	@restricted {
+		not path {{ r.public_paths | join(' ') }}
+		not remote_ip {{ opnsense_wg_net }}
+	}
+	respond @restricted 404
+{% endif %}
 	reverse_proxy {{ r.backend }}{% if r.backend.startswith('https://') %} {
 		# Backend cert must come from step-ca for <host>.{{ domain }} (docs/pki.md)
 		transport http {
