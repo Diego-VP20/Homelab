@@ -1,0 +1,51 @@
+# GitLab CE (Omnibus) behind the OPNsense proxy. See docs/gitlab.md, docs/security.md#gitlab.
+- name: GitLab apt repo
+  ansible.builtin.include_tasks: repo.yml
+  vars:
+    repo: gitlab/gitlab-ce
+    package: gitlab-ce
+    version: "{{ gitlab_version }}"
+
+- name: /etc/gitlab
+  ansible.builtin.file:
+    path: /etc/gitlab
+    state: directory
+    mode: "0775"
+
+# Written before the package, so the first reconfigure (run by the package) already uses it.
+- name: gitlab.rb
+  ansible.builtin.template:
+    src: gitlab.rb.j2
+    dest: /etc/gitlab/gitlab.rb
+    mode: "0600"
+  notify: reconfigure gitlab
+
+# GITLAB_ROOT_PASSWORD only matters on the first install (database seed).
+- name: GitLab CE
+  ansible.builtin.apt:
+    name: gitlab-ce
+  environment:
+    GITLAB_ROOT_PASSWORD: "{{ lookup('env', 'GITLAB_ROOT_PASSWORD') }}"
+  no_log: true
+
+# Omnibus has its own CA bundle; OIDC discovery to Keycloak goes through the proxy (step-ca cert).
+- name: Homelab root CA trusted by GitLab
+  ansible.builtin.copy:
+    dest: /etc/gitlab/trusted-certs/homelab-root-ca.crt
+    content: "{{ homelab_ca_roots['homelab-root-ca'] }}"
+    mode: "0644"
+  notify: reconfigure gitlab
+
+- name: Apply pending reconfigure before the settings
+  ansible.builtin.meta: flush_handlers
+
+- name: Instance settings script
+  ansible.builtin.copy:
+    src: settings.rb
+    dest: /etc/gitlab/homelab-settings.rb
+    mode: "0644" # read by the GitLab app user; no secrets in it
+
+- name: Instance security settings (signups off, private by default, admin 2FA, ...)
+  ansible.builtin.command: gitlab-rails runner /etc/gitlab/homelab-settings.rb
+  register: settings
+  changed_when: "'changed' in settings.stdout"

@@ -30,6 +30,15 @@ all:
           hosts:
             k3s01:
             k3s02:
+        gitlab:
+          hosts:
+            git:
+        gitlab_runner:
+          hosts:
+            runner:
+        openbao:
+          hosts:
+            bao:
     windows: # WinRM over HTTPS, reached over the admin WireGuard on OPNsense
       hosts:
         dc01:
