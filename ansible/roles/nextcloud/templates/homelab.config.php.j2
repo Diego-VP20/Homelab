@@ -1,0 +1,19 @@
+<?php
+// Managed by Ansible (roles/nextcloud). Merged over config.php and takes precedence;
+// settings here can't be changed with occ or the web UI.
+$CONFIG = [
+  'trusted_domains' => ['{{ nextcloud_fqdn }}'],
+  'trusted_proxies' => ['{{ nextcloud_proxy }}'],
+  'forwarded_for_headers' => ['HTTP_X_FORWARDED_FOR'],
+  'overwriteprotocol' => 'https',
+  'overwritehost' => '{{ nextcloud_fqdn }}',
+  'overwrite.cli.url' => 'https://{{ nextcloud_fqdn }}',
+  'htaccess.RewriteBase' => '/',
+  'memcache.local' => '\OC\Memcache\APCu',
+  'default_phone_region' => 'CH',
+  'default_timezone' => '{{ timezone }}',
+  'maintenance_window_start' => 1,
+  'auth.bruteforce.protection.enabled' => true,
+  'simpleSignUpLink.shown' => false,
+  'updater.release.channel' => 'stable',
+];

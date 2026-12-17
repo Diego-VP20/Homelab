@@ -19,6 +19,7 @@ all:
         keycloak:
         mail:
         mon:
+        cloud:
       children:
         bastions:
           hosts:
