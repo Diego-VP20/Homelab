@@ -17,3 +17,7 @@ homelab_proxy_routes:
       - /resources/*
   - name: grafana
     backend: http://10.10.10.20:3000
+  - name: nextcloud # host cloud; route name differs from the host name on purpose
+    backend: http://10.10.10.40
+  - name: bookstack # host wiki
+    backend: http://10.10.10.41

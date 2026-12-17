@@ -1,0 +1,12 @@
+# Managed by Ansible (roles/nextcloud). Plain HTTP for the reverse proxy only (the Proxmox
+# firewall lets nothing else reach port 80); TLS ends on the proxy.
+<VirtualHost *:80>
+	ServerName {{ nextcloud_fqdn }}
+	DocumentRoot /var/www/nextcloud
+	<Directory /var/www/nextcloud>
+		Require all granted
+		AllowOverride All
+		Options FollowSymLinks MultiViews
+	</Directory>
+	Header always set Strict-Transport-Security "max-age=15552000; includeSubDomains"
+</VirtualHost>

@@ -41,3 +41,21 @@
 - name: Monitoring (Prometheus, Alertmanager, Loki, Grafana)
   hosts: monitoring
   roles: [monitoring]
+
+- name: Nextcloud
+  hosts: cloud
+  roles:
+    - role: data_disk
+      data_disk_units: [apache2]
+    - role: mariadb
+      mariadb_databases: [{ name: nextcloud, password: "{{ lookup('env', 'NEXTCLOUD_DB_PASSWORD') }}" }]
+    - nextcloud
+
+- name: BookStack wiki
+  hosts: wiki
+  roles:
+    - role: data_disk
+      data_disk_units: [apache2]
+    - role: mariadb
+      mariadb_databases: [{ name: bookstack, password: "{{ lookup('env', 'BOOKSTACK_DB_PASSWORD') }}" }]
+    - bookstack

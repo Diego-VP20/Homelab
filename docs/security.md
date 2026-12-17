@@ -203,3 +203,33 @@ prometheus-pve-exporter 3.12.0 and idrac_exporter 3.1.0.
 | M12 | Logs and syslog travel in clear text on the servers net. | Sniffing on the servers net. | Accepted inside the servers net (no SPAN, IP filter on every VM). Follow-up with step-ca: TLS for pushes and syslog. | follow-up |
 | M13 | Alert mails. | Credentials sent in clear or to a fake server. | STARTTLS required, server certificate checked against the system CAs (step-ca root via `ca_trust`). SMTP only turns on once `GRAFANA_SMTP_PASSWORD` exists. | `alertmanager.yml.j2`, `grafana.env.j2` |
 | M14 | Alloy CVE-2026-75889 (ServiceMonitor bearerTokenFile). | File read through Kubernetes objects. | Not used here (no Kubernetes discovery); Alloy's UI on 127.0.0.1, auto-updated. | `roles/alloy` |
+
+## Nextcloud and wiki
+
+Scope: VMs `cloud` (Nextcloud 35.0.4) and `wiki` (BookStack v26.12.1), see [cloud-wiki](cloud-wiki.md).
+Checked on 2026-12-16 against the Nextcloud and BookStack security advisories and docs.
+
+| # | Finding | Risk | Fix | Where |
+| --- | --- | --- | --- | --- |
+| N1 | Nextcloud core and apps get regular CVEs (2026: core CVE-2026-45279; user_oidc CVE-2026-45156/45284; groupfolders, spreed, files_lock). | Known holes stay open. | Latest release (35.0.4, 2026-12-10). Apps update weekly by timer; core with `--tags upgrade`; PHP/Apache/MariaDB by unattended-upgrades. Only needed apps enabled. | `roles/nextcloud` |
+| N2 | Tampered download. | Backdoored install. | Tarball signature checked against the Nextcloud Security key (2880 6A87 … A724 937A), sha256 pinned. Integrity check passes. | `nextcloud/defaults` |
+| N3 | Behind a proxy, `X-Forwarded-For` decides the client IP for brute-force protection and logs. | Spoofed IPs dodge throttling; wrong links/redirects. | `trusted_proxies` = 10.10.10.1 only, `overwriteprotocol` https, one `trusted_domains` entry. Only the proxy can reach port 80 (N7). | `homelab.config.php.j2` |
+| N4 | Data directory inside or reachable from the web root. | Anyone downloads files and the log. | Data on `/srv/nextcloud/data` outside the web root, 0750 www-data. Tested: 404. | `roles/nextcloud` |
+| N5 | Weak or default admin. | Takeover. | Non-default admin name, 32-char random password from SOPS, TOTP enforced for the admin group. Brute-force protection on. | `roles/nextcloud` |
+| N6 | Sharing sends data out: password-less public links, federation, lookup server. | Data leaks. | Link shares need a password and expire after 30 days by default; federated sharing and lookup server off, federation/support/survey/first-run apps disabled. | `nextcloud/defaults` |
+| N7 | Flat servers net: a compromised neighbour (CI runner, k3s) reaches every port and can spoof the proxy's IP. | Lateral movement, forged proxy headers. | Proxmox VM firewall (host-enforced): inbound DROP except HTTP from 10.10.10.1, SSH from VPN/bastion, ping; ipfilter + macfilter stop IP/MAC spoofing. Tested: VPN and wiki can't reach cloud:80. | `modules/vm-firewall` |
+| N8 | Database reachable over the network. | Credential guessing, data theft. | MariaDB `skip-networking` (socket only), one user per app with a SOPS password, root only via unix socket. | `roles/mariadb` |
+| N9 | Version banners. | Easier targeting. | `ServerTokens Prod`, `ServerSignature Off`, `TraceEnable Off`, `expose_php Off`. HSTS set. | both roles |
+| N10 | Background jobs by AJAX run only when someone browses. | Cleanup and security jobs (tokens, brute-force table) don't run. | systemd timer every 5 minutes. | `roles/nextcloud` |
+| N11 | Nextcloud code is writable by www-data (needed by its updater and app store). | A web RCE can modify code. | Accepted (Nextcloud's supported model); integrity check flags changes. | accepted |
+| N12 | Server-side encryption off. | None extra here: the key would sit on the same VM. | Accepted. Disk only on the host; no external storage. | accepted |
+| N13 | ImageMagick (php-imagick) has a long CVE history. | RCE through crafted images. | Not installed; previews use GD. | `roles/nextcloud` |
+| N14 | Data shares the single SSD, no backups (foundation #11). | Disk loss = data loss. | Data on its own virtual disk (easy to copy/move), config.php with it. Keep anything important exported. | accepted |
+| W1 | BookStack 2026 advisories: MFA brute force (v26.03.5), role escalation through registration (v26.03.2), attachment permissions (v26.05.4), OIDC/LDAP empty-ID mix-up and SAML replay (v26.12.1). | Known holes. | v26.12.1 (released 2026-12-16); upgrade = bump version + sha256. | `bookstack/defaults` |
+| W2 | Fresh install has `admin@admin.com` / `password`. | Instant takeover. | First deploy turns it into `admin@corp.dvpdev.me` with a SOPS password (`create-admin --initial`); MFA enforced for the Admin role; registration off. | `roles/bookstack` |
+| W3 | Default upload storage serves images to anyone with the URL. | Leaks of restricted content. | `STORAGE_TYPE=local_secure_restricted`: images and attachments only for users who may see the page. | `env.j2` |
+| W4 | Debug mode / exposed `.env`. | Secrets (APP_KEY, DB password) leak. | `APP_ENV=production`, `APP_DEBUG=false`; web root is `public/`, `.env` 0640 root:www-data. Tested: 404. | `roles/bookstack` |
+| W5 | Code writable by the web server. | A web bug persists as a backdoor. | Code owned by the `bookstack` user; www-data writes only `storage/` (data disk) and `bootstrap/cache`. | `roles/bookstack` |
+| W6 | Proxy headers, cookies, SSRF, scripts in pages. | Spoofed IPs, cookie theft, server-side fetches, stored XSS. | `APP_PROXIES=10.10.10.1`, secure cookies, `ALLOW_UNTRUSTED_SERVER_FETCHING=false`, `ALLOW_CONTENT_SCRIPTS=false`, robots off. | `env.j2` |
+| W7 | Release has no signature; PHP dependencies come from composer. | Supply-chain tampering. | Tag archive sha256 pinned; dependencies pinned by `composer.lock`. | accepted |
+| W8 | AUTH_METHOD=oidc disables local logins in BookStack. | Keycloak outage locks everyone out of the wiki. | Switch only once Keycloak is solid (follow-up); until then local accounts + MFA. | [cloud-wiki](cloud-wiki.md) |
