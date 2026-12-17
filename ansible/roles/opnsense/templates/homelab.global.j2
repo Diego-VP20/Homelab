@@ -1,4 +1,4 @@
 # Managed by Ansible (roles/opnsense), imported into the global block of OPNsense's Caddyfile.
-# Until step-ca runs, Caddy signs the service names with its own local CA
-# (root: /var/db/caddy/data/caddy/pki/authorities/local/root.crt, see docs/opnsense.md).
-local_certs
+# The proxied names share one Let's Encrypt wildcard certificate (*.{{ domain }}), validated with
+# DNS-01 at Cloudflare; the issuer and its API token are in homelab-acme.global (mode 0600).
+# Backends are verified against the step-ca root (docs/pki.md).

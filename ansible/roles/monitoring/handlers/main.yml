@@ -1,0 +1,23 @@
+- name: restart prometheus
+  ansible.builtin.systemd_service: {name: prometheus, state: restarted, daemon_reload: true}
+
+- name: reload prometheus
+  ansible.builtin.systemd_service: {name: prometheus, state: reloaded}
+
+- name: restart alertmanager
+  ansible.builtin.systemd_service: {name: alertmanager, state: restarted, daemon_reload: true}
+
+- name: restart idrac-exporter
+  ansible.builtin.systemd_service: {name: idrac-exporter, state: restarted, daemon_reload: true}
+
+- name: restart pve-exporter
+  ansible.builtin.systemd_service: {name: pve-exporter, state: restarted, daemon_reload: true}
+
+- name: restart loki
+  ansible.builtin.systemd_service: {name: loki, state: restarted}
+
+- name: restart grafana
+  ansible.builtin.systemd_service: {name: grafana-server, state: restarted, daemon_reload: true}
+
+- name: reload alloy
+  ansible.builtin.systemd_service: {name: alloy, state: reloaded}

@@ -1,0 +1,30 @@
+# Managed by Ansible (roles/dashboard). https://gethomepage.dev/configs/settings/
+title: Homelab
+description: {{ domain }}
+theme: dark
+color: slate
+headerStyle: clean
+statusStyle: dot
+cardBlur: xl
+useEqualHeights: true
+hideVersion: true
+disableUpdateCheck: true
+target: _blank
+logpath: /tmp
+layout:
+  Services:
+    icon: mdi-apps
+    style: row
+    columns: 4
+  Machines:
+    icon: mdi-server-outline
+    style: row
+    columns: 4
+  Infrastructure:
+    icon: mdi-router-network
+    style: row
+    columns: 3
+quicklaunch:
+  searchDescriptions: true
+  hideInternetSearch: true
+  hideVisitURL: true

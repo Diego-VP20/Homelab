@@ -1,15 +1,20 @@
 - name: Proxmox host
   hosts: proxmox
-  roles: [pve_host]
+  roles: [pve_host, ca_trust]
 
 - name: OPNsense (firewall, router, reverse proxy, WireGuard)
   hosts: firewall
   gather_facts: false
   roles: [opnsense]
 
+# Before the other Debian VMs: they are reached through it.
+- name: SSH bastion
+  hosts: bastions
+  roles: [debian_base, ca_trust, bastion]
+
 - name: Debian VM baseline
-  hosts: debian
-  roles: [debian_base]
+  hosts: debian:!bastions
+  roles: [debian_base, ca_trust, alloy] # alloy: metrics and logs to mon (docs/monitoring.md)
 
 # Service plays go below, one per service (see docs/conventions.md).
 
@@ -18,3 +23,64 @@
   gather_facts: false
   roles: [lab_win11]
   tags: [lab-win11]
+- name: step-ca (internal ACME CA, docs/pki.md)
+  hosts: ca
+  roles: [ca]
+
+- name: dc01 (AD DS, DNS, AD CS)
+  hosts: dc01
+  gather_facts: false
+  module_defaults:
+    ansible.windows.win_powershell:
+      error_action: stop # any PowerShell error fails the task
+  roles: [dc01]
+
+- name: Keycloak (SSO, docs/sso.md)
+  hosts: keycloak
+  roles: [sso]
+
+- name: Mail (Postfix + Dovecot, internal only)
+  hosts: mail
+  roles: [mail]
+
+- name: Monitoring (Prometheus, Alertmanager, Loki, Grafana)
+  hosts: monitoring
+  roles: [monitoring]
+
+- name: Nextcloud
+  hosts: cloud
+  roles:
+    - role: data_disk
+      data_disk_units: [apache2]
+    - role: mariadb
+      mariadb_databases: [{ name: nextcloud, password: "{{ lookup('env', 'NEXTCLOUD_DB_PASSWORD') }}" }]
+    - nextcloud
+
+- name: BookStack wiki
+  hosts: wiki
+  roles:
+    - role: data_disk
+      data_disk_units: [apache2]
+    - role: mariadb
+      mariadb_databases: [{ name: bookstack, password: "{{ lookup('env', 'BOOKSTACK_DB_PASSWORD') }}" }]
+    - bookstack
+
+- name: Homepage dashboard (docs/dashboard.md)
+  hosts: dash
+  roles: [dashboard]
+
+- name: k3s (Kubernetes playground)
+  hosts: k3s
+  roles: [k3s]
+
+- name: GitLab CE
+  hosts: gitlab
+  roles: [gitlab]
+
+- name: GitLab Runner (rootless Podman)
+  hosts: gitlab_runner
+  roles: [gitlab_runner]
+
+- name: OpenBao
+  hosts: openbao
+  roles: [openbao]

@@ -1,0 +1,14 @@
+# OpenBao. See docs/gitlab.md#openbao. New version: pick the release on
+# https://github.com/openbao/openbao/releases, verify checksums.txt with its .gpgsig against the
+# OpenBao release key (fingerprint 66D1 5FDD 8728 7219 C8E1 5478 D200 CD70 2853 E6D0), copy the
+# .deb's sha256 here.
+openbao_version: 2.7.3
+openbao_deb_sha256: 0800c71469c1d7a5d5c9fb37ce0e441cad97d9fe122dab70391c8371e290b935
+
+openbao_fqdn: "{{ inventory_hostname }}.{{ domain }}"
+openbao_ip: "{{ homelab_hosts[inventory_hostname].ip }}"
+
+# Shamir seal: 3 key shares, any 2 unseal. Keys and the root token live in secrets.sops.yaml
+# (BAO_UNSEAL_KEY_1..3, BAO_ROOT_TOKEN), written there by the first deploy.
+openbao_key_shares: 3
+openbao_key_threshold: 2

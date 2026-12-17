@@ -1,0 +1,19 @@
+# step-ca (docs/pki.md). Addresses come from group_vars/all/hosts.yml and pki.yml.
+ca_fqdn: "{{ inventory_hostname }}.{{ domain }}"
+ca_ip: "{{ homelab_hosts[inventory_hostname].ip }}"
+
+# Who may use the ACME API (443) and SSH. The admin VPN (OPNsense WireGuard) reaches the
+# servers net without NAT; the bastion thread adds its address to ca_ssh_sources.
+ca_acme_sources: ["{{ homelab_networks.servers.cidr }}", 10.99.0.0/24]
+ca_ssh_sources: ["{{ homelab_hosts.bastion.ip }}"] # SSH only through the bastion (docs/bastion.md)
+
+# Names step-ca may sign. Must stay inside the root's name constraints (see pki.md).
+ca_allowed_dns: ["*.{{ domain }}"]
+ca_allowed_ips: ["{{ homelab_networks.servers.cidr }}"]
+ca_cert_duration: 168h # 7 days: short-lived instead of revocation lists
+
+# Intermediate CA: made on this host, signed with the offline root on the admin machine,
+# re-issued by the next deploy once it has less than a year left.
+ca_intermediate_days: 1825
+ca_name_constraints: >-
+  permitted;DNS:{{ domain }},permitted;IP:10.10.10.0/255.255.255.0,permitted;IP:192.168.0.0/255.255.255.0

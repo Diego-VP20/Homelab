@@ -1,0 +1,32 @@
+# Managed by Ansible (monitoring)
+{% set smtp_password = lookup('env', 'GRAFANA_SMTP_PASSWORD') %}
+{% if smtp_password %}
+global:
+  smtp_smarthost: {{ monitoring_smtp_host }}
+  smtp_from: {{ monitoring_mail_from }}
+  smtp_auth_username: {{ monitoring_smtp_user }}
+  smtp_auth_password: {{ smtp_password | to_json }}
+  smtp_require_tls: true
+{% endif %}
+
+route:
+  receiver: {{ 'mail' if smtp_password else 'none' }}
+  group_by: [alertname, instance]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 12h
+
+inhibit_rules:
+  # A host that stopped reporting doesn't also need its other alerts.
+  - source_matchers: [alertname = HostNotReporting]
+    target_matchers: [severity = warning]
+    equal: [instance]
+
+receivers:
+  - name: none # alerts only show in Grafana and Alertmanager
+{% if smtp_password %}
+  - name: mail
+    email_configs:
+      - to: {{ monitoring_alert_to }}
+        send_resolved: true
+{% endif %}

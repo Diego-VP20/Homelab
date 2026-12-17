@@ -1,0 +1,25 @@
+# Pinned release (GitHub tag archive; sha256 taken when pinning). v26.12.1 fixes the
+# OIDC/LDAP empty-ID login mix-up, so don't go below it. Upgrade: bump both, run the play;
+# each version gets its own directory and /var/www/bookstack switches over after migrating.
+bookstack_version: v26.12.1
+bookstack_sha256: 2602da9a92525d83ba5514049c1cfcc45a9a29878cc80f705c60a1a59b60baa1
+
+bookstack_fqdn: bookstack.{{ domain }}
+bookstack_admin_email: admin@{{ domain }}
+bookstack_admin_password: "{{ lookup('env', 'BOOKSTACK_ADMIN_PASSWORD') }}"
+bookstack_app_key: "{{ lookup('env', 'BOOKSTACK_APP_KEY') }}"
+bookstack_db_password: "{{ lookup('env', 'BOOKSTACK_DB_PASSWORD') }}"
+bookstack_proxy: 10.10.10.1
+php_version: "8.4"
+
+# Sign-in: `oidc` = Keycloak only (client `bookstack`, MFA by Keycloak; roles from AD groups:
+# hl-admins → Admin, hl-users → Editor). Break-glass if Keycloak is down: run the play with
+# -e bookstack_auth_method=standard and log in as the local admin (MFA enforced again).
+bookstack_auth_method: oidc
+bookstack_sso_issuer: https://sso.{{ domain }}/realms/corp
+bookstack_sso_secret: "{{ lookup('env', 'SSO_CLIENT_BOOKSTACK_SECRET') }}"
+bookstack_role_groups: { admin: hl-admins, editor: hl-users }
+
+# Mail through the internal Postfix (docs/mail.md), sharing Nextcloud's account.
+bookstack_smtp_user: svc-nextcloud
+bookstack_smtp_password: "{{ lookup('env', 'NEXTCLOUD_SMTP_PASSWORD') }}"

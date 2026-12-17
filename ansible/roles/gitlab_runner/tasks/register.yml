@@ -1,0 +1,63 @@
+# One-time registration: a short-lived root token with only `create_runner` (+ `admin_mode`,
+# required for admin API calls with admin mode on) creates an instance runner over the API
+# (GitLab's documented flow), then the token is revoked.
+- name: Temporary registration token
+  ansible.builtin.set_fact:
+    reg_pat: "glpat-{{ lookup('ansible.builtin.password', '/dev/null', chars=['ascii_letters', 'digits'], length=32) }}"
+  no_log: true
+
+- name: Create the temporary token (expires tomorrow; earlier leftovers revoked)
+  ansible.builtin.command:
+    argv:
+      - gitlab-rails
+      - runner
+      - >-
+        u = User.find_by_username('root');
+        u.personal_access_tokens.where(name: 'ansible runner registration', revoked: false).each(&:revoke!);
+        t = u.personal_access_tokens.create(scopes: ['create_runner', 'admin_mode'],
+        name: 'ansible runner registration', expires_at: 1.day.from_now);
+        t.set_token(ENV['REG_PAT']); t.save!
+  environment:
+    REG_PAT: "{{ reg_pat }}"
+  delegate_to: "{{ groups.gitlab[0] }}"
+  vars: &on_gitlab
+    # group_vars ansible_host is templated from inventory_hostname, i.e. the runner
+    ansible_host: "{{ homelab_hosts[groups.gitlab[0]].ip }}"
+  no_log: true
+
+- name: Create the instance runner
+  ansible.builtin.uri:
+    url: http://127.0.0.1/api/v4/user/runners
+    method: POST
+    headers:
+      PRIVATE-TOKEN: "{{ reg_pat }}"
+      X-Forwarded-Proto: https
+    body_format: json
+    body:
+      runner_type: instance_type
+      description: "{{ inventory_hostname }} (rootless Podman)"
+      tag_list: "{{ gitlab_runner_tags | join(',') }}"
+      run_untagged: true
+      locked: false
+    status_code: 201
+  delegate_to: "{{ groups.gitlab[0] }}"
+  vars: *on_gitlab
+  register: created
+  no_log: true
+
+- name: Revoke the temporary token
+  ansible.builtin.uri:
+    url: http://127.0.0.1/api/v4/personal_access_tokens/self
+    method: DELETE
+    headers:
+      PRIVATE-TOKEN: "{{ reg_pat }}"
+      X-Forwarded-Proto: https
+    status_code: 204
+  delegate_to: "{{ groups.gitlab[0] }}"
+  vars: *on_gitlab
+  no_log: true
+
+- name: Runner token
+  ansible.builtin.set_fact:
+    runner_token: "{{ created.json.token }}"
+  no_log: true

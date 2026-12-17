@@ -1,0 +1,19 @@
+#!/usr/sbin/nft -f
+# Managed by Ansible (roles/dashboard). Inbound: only the reverse proxy to Homepage and
+# admins (through the bastion) to SSH. Outbound stays open (Proxmox API, updates, monitoring).
+flush ruleset
+
+table inet filter {
+	chain input {
+		type filter hook input priority filter; policy drop;
+		ct state established,related accept
+		ct state invalid drop
+		iif lo accept
+		ip protocol icmp accept
+		tcp dport 22 ip saddr { {{ dashboard_ssh_sources | join(', ') }} } accept
+		tcp dport {{ dashboard_port }} ip saddr {{ dashboard_proxy_source }} accept
+	}
+	chain forward {
+		type filter hook forward priority filter; policy drop;
+	}
+}

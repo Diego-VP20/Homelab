@@ -1,0 +1,257 @@
+# Keycloak on Debian 13: PostgreSQL on the same VM, Keycloak from the signed release tarball,
+# realms applied by keycloak-config-cli. Design and security notes: docs/sso.md, docs/security.md.
+- name: Secrets present (secrets.sops.yaml)
+  ansible.builtin.assert:
+    that: lookup('env', item) | length > 0
+    fail_msg: "{{ item }} missing: run through scripts/with-secrets / make deploy, or add it to secrets.sops.yaml"
+    quiet: true
+  loop: "{{ ['SSO_DB_PASSWORD', 'SSO_IAC_CLIENT_SECRET', 'SSO_ADMIN_PASSWORD']
+            + (['SSO_LDAP_BIND_PASSWORD'] if sso_ldap_enabled else [])
+            + homelab_sso_clients | map(attribute='id') | map('upper') | map('replace', '-', '_')
+              | map('regex_replace', '^(.*)$', 'SSO_CLIENT_\\1_SECRET') | list }}"
+
+- name: Packages (Java 21, PostgreSQL, nftables; acl lets Ansible become postgres)
+  ansible.builtin.apt:
+    name: [openjdk-21-jre-headless, postgresql, nftables, acl]
+
+# --- Host firewall -----------------------------------------------------------------------
+- name: Where SSH sessions come from
+  ansible.builtin.command: ss -Htn state established '( sport = :22 )'
+  register: ssh_peers
+  changed_when: false
+
+- name: Ours is allowed (or the firewall would cut us off)
+  ansible.builtin.assert:
+    # /24 sources compare by prefix, single addresses exactly; enough for this purpose.
+    that: sso_ssh_sources | map('regex_replace', '0/24$', '') | select('in', ssh_peers.stdout) | list | length > 0
+    fail_msg: "No SSH session from sso_ssh_sources {{ sso_ssh_sources }}: {{ ssh_peers.stdout_lines }}"
+    quiet: true
+
+- name: Firewall rules
+  ansible.builtin.template:
+    src: nftables.conf.j2
+    dest: /etc/nftables.conf
+    mode: "0755"
+    validate: nft -c -f %s
+  notify: reload nftables
+
+- name: Firewall on
+  ansible.builtin.systemd_service:
+    name: nftables
+    enabled: true
+    state: started
+
+# --- PostgreSQL --------------------------------------------------------------------------
+- name: Database role and database
+  ansible.builtin.shell: |
+    set -e
+    changed=
+    if [ -z "$(psql -tAc "SELECT 1 FROM pg_roles WHERE rolname='keycloak'")" ]; then
+      psql -q -c "CREATE ROLE keycloak LOGIN"; changed=1
+    fi
+    # Password from the environment via a psql variable, never on a command line.
+    psql -q -v pw="$PGPW" <<'SQL'
+    ALTER ROLE keycloak PASSWORD :'pw';
+    SQL
+    if [ -z "$(psql -tAc "SELECT 1 FROM pg_database WHERE datname='keycloak'")" ]; then
+      createdb -O keycloak keycloak; changed=1
+    fi
+    [ -z "$changed" ] || echo changed
+  environment:
+    PGPW: "{{ lookup('env', 'SSO_DB_PASSWORD') }}"
+  become_user: postgres
+  register: db
+  changed_when: "'changed' in db.stdout"
+  no_log: true
+
+# --- Keycloak ----------------------------------------------------------------------------
+- name: Service user
+  ansible.builtin.user:
+    name: keycloak
+    system: true
+    shell: /usr/sbin/nologin
+    home: /nonexistent
+    create_home: false
+
+- name: Directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: keycloak
+    mode: "0750"
+  loop: [/opt/keycloak, /etc/keycloak, /etc/keycloak/truststore, /etc/keycloak/realms]
+
+- name: Release tarball (verified)
+  ansible.builtin.get_url:
+    url: https://github.com/keycloak/keycloak/releases/download/{{ sso_version }}/keycloak-{{ sso_version }}.tar.gz
+    dest: /opt/keycloak/keycloak-{{ sso_version }}.tar.gz
+    checksum: sha256:{{ sso_sha256 }}
+    mode: "0644"
+
+- name: Unpack (owned by root, read-only for the service)
+  ansible.builtin.unarchive:
+    src: /opt/keycloak/keycloak-{{ sso_version }}.tar.gz
+    dest: /opt/keycloak
+    remote_src: true
+    owner: root
+    group: root
+    creates: "{{ sso_home }}/version.txt"
+  notify: [build keycloak, restart keycloak]
+
+- name: Writable data directory
+  ansible.builtin.file:
+    path: "{{ sso_home }}/data"
+    state: directory
+    owner: keycloak
+    group: keycloak
+    mode: "0750"
+
+- name: Configuration
+  ansible.builtin.template:
+    src: keycloak.conf.j2
+    dest: "{{ sso_home }}/conf/keycloak.conf"
+    owner: root
+    group: keycloak
+    mode: "0640"
+  notify: [build keycloak, restart keycloak]
+
+- name: AD CS root for LDAPS
+  ansible.builtin.copy:
+    content: "{{ sso_ldap_ca_pem }}"
+    dest: /etc/keycloak/truststore/corp-adcs-root.pem
+    mode: "0644"
+  when: sso_ldap_enabled
+  notify: restart keycloak
+
+- name: Secrets for the service (DB password, first-start admin client)
+  ansible.builtin.copy:
+    dest: /etc/keycloak/keycloak.env
+    content: |
+      KC_DB_PASSWORD={{ lookup('env', 'SSO_DB_PASSWORD') }}
+      # Only used when the master realm is first created; Ansible replaces it with the
+      # permanent "iac" client and deletes it (see tasks below).
+      KC_BOOTSTRAP_ADMIN_CLIENT_ID=iac-bootstrap
+      KC_BOOTSTRAP_ADMIN_CLIENT_SECRET={{ lookup('env', 'SSO_IAC_CLIENT_SECRET') }}
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+  notify: restart keycloak
+
+- name: Systemd unit
+  ansible.builtin.template:
+    src: keycloak.service.j2
+    dest: /etc/systemd/system/keycloak.service
+    mode: "0644"
+  notify: restart keycloak
+
+- name: Keycloak enabled
+  ansible.builtin.systemd_service:
+    name: keycloak
+    enabled: true
+    daemon_reload: true
+
+- name: Apply build and restarts now
+  ansible.builtin.meta: flush_handlers
+
+- name: Keycloak running
+  ansible.builtin.systemd_service:
+    name: keycloak
+    state: started
+
+- name: Wait until Keycloak is ready
+  ansible.builtin.uri:
+    url: http://127.0.0.1:9000/health/ready
+  register: ready
+  until: ready.status == 200
+  retries: 60
+  delay: 5
+
+# --- Realms as code ------------------------------------------------------------------------
+- name: keycloak-config-cli (verified)
+  ansible.builtin.get_url:
+    url: "{{ sso_config_cli_url }}"
+    dest: /opt/keycloak/{{ sso_config_cli_url | basename }}
+    checksum: sha256:{{ sso_config_cli_sha256 }}
+    mode: "0644"
+
+- name: Realm files (contain secrets, root only)
+  ansible.builtin.template:
+    src: realm-{{ item }}.json.j2
+    dest: /etc/keycloak/realms/{{ item }}.json
+    owner: root
+    group: root
+    mode: "0600"
+  loop: [master, corp]
+  register: realms
+  no_log: true
+
+- name: Token of the permanent iac client (missing on a fresh install)
+  ansible.builtin.uri:
+    url: http://localhost:8080/realms/master/protocol/openid-connect/token
+    method: POST
+    body_format: form-urlencoded
+    body: {grant_type: client_credentials, client_id: iac, client_secret: "{{ lookup('env', 'SSO_IAC_CLIENT_SECRET') }}"}
+    status_code: [200, 401]
+  register: iac_token
+  no_log: true
+
+- name: Can iac use the admin API yet?
+  ansible.builtin.uri:
+    url: http://localhost:8080/admin/realms/master
+    headers: {Authorization: "Bearer {{ iac_token.json.access_token }}"}
+    status_code: [200, 401, 403]
+  register: iac_admin
+  when: iac_token.status == 200
+
+- name: Log in as iac, or as the bootstrap client until iac works
+  ansible.builtin.set_fact:
+    sso_iac_ready: "{{ iac_token.status == 200 and iac_admin.status == 200 }}"
+
+# Every run re-applies the realms, so changes made in the admin console to managed parts
+# are reverted (import cache off).
+- name: Apply realms
+  ansible.builtin.command:
+    cmd: java -jar /opt/keycloak/{{ sso_config_cli_url | basename }}
+  environment:
+    KEYCLOAK_URL: http://localhost:8080
+    KEYCLOAK_LOGINREALM: master
+    KEYCLOAK_GRANTTYPE: client_credentials
+    KEYCLOAK_CLIENTID: "{{ 'iac' if sso_iac_ready else 'iac-bootstrap' }}"
+    KEYCLOAK_CLIENTSECRET: "{{ lookup('env', 'SSO_IAC_CLIENT_SECRET') }}"
+    IMPORT_FILES_LOCATIONS: /etc/keycloak/realms/*.json
+    IMPORT_CACHE_ENABLED: "false"
+    LOGGING_LEVEL_ROOT: WARN
+  register: import
+  changed_when: realms is changed or not sso_iac_ready
+
+- name: Remove the temporary bootstrap admin client
+  when: not sso_iac_ready
+  block:
+    - name: Token of the permanent iac client
+      ansible.builtin.uri:
+        url: http://localhost:8080/realms/master/protocol/openid-connect/token
+        method: POST
+        body_format: form-urlencoded
+        body: {grant_type: client_credentials, client_id: iac, client_secret: "{{ lookup('env', 'SSO_IAC_CLIENT_SECRET') }}"}
+      register: iac_token2
+      no_log: true
+
+    - name: Find iac-bootstrap
+      ansible.builtin.uri:
+        url: http://localhost:8080/admin/realms/master/clients?clientId=iac-bootstrap
+        headers: {Authorization: "Bearer {{ iac_token2.json.access_token }}"}
+      register: bootstrap_client
+      no_log: true
+
+    - name: Delete iac-bootstrap
+      ansible.builtin.uri:
+        url: http://localhost:8080/admin/realms/master/clients/{{ item.id }}
+        method: DELETE
+        headers: {Authorization: "Bearer {{ iac_token2.json.access_token }}"}
+        status_code: 204
+      loop: "{{ bootstrap_client.json }}"
+      loop_control:
+        label: "{{ item.clientId }}" # the full item holds the client secret
+      changed_when: true

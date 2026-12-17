@@ -1,0 +1,56 @@
+# Managed by Ansible (roles/dashboard), generated from hosts.yml and proxy.yml.
+{% set pve_ui = 'https://' ~ hostvars['pve'].ansible_host ~ ':8006' %}
+{% set ns = namespace(by_ip={}) %}
+{% for name, h in homelab_hosts.items() %}{% set _ = ns.by_ip.update({h.ip: name}) %}{% endfor %}
+{% set routes = homelab_proxy_routes | rejectattr('name', 'equalto', dashboard_route) | list %}
+{% if routes %}
+- Services:
+{% for r in routes | sort(attribute='name') %}
+{% set backend_ip = r.backend.split('://')[1].split(':')[0].split('/')[0] %}
+{% set host = ns.by_ip.get(backend_ip) %}
+{% set tile = dashboard_tiles.get(r.name, {}) %}
+{% set url = 'https://' ~ r.name ~ '.' ~ domain %}
+    - {{ (r.title | default(tile.title | default(r.name | capitalize))) | to_json }}:
+        href: {{ url | to_json }}
+        description: {{ (r.description | default(host ~ ' · ' ~ homelab_hosts[host].service if host else r.backend)) | to_json }}
+        icon: {{ (r.icon | default(tile.icon | default('mdi-web'))) | to_json }}
+        siteMonitor: {{ (url ~ (r.monitor | default(tile.monitor | default('/')))) | to_json }}
+{% if host %}
+        proxmoxNode: {{ dashboard_pve_node }}
+        proxmoxVMID: {{ homelab_hosts[host].vmid }}
+{% endif %}
+{% if r.widget is defined %}
+        widget: {{ r.widget | to_json }}
+{% endif %}
+{% endfor %}
+{% endif %}
+- Machines:
+{% for name, h in homelab_hosts.items() | sort(attribute='1.vmid') if h.os != 'opnsense' %}
+    - {{ name | to_json }}:
+        href: {{ (pve_ui ~ '/#v1:0:=qemu%2F' ~ h.vmid ~ ':4:::::::') | to_json }}
+        description: {{ (h.ip ~ ' · ' ~ h.service) | to_json }}
+        icon: {{ {'debian': 'debian-linux.svg', 'windows': 'microsoft-windows.svg'}.get(h.os, 'mdi-server') | to_json }}
+        proxmoxNode: {{ dashboard_pve_node }}
+        proxmoxVMID: {{ h.vmid }}
+{% endfor %}
+- Infrastructure:
+    - Proxmox:
+        href: {{ pve_ui | to_json }}
+        description: Hypervisor · {{ hostvars['pve'].ansible_host }}
+        icon: proxmox.svg
+        widget:
+          type: proxmox
+          url: {{ dashboard_pve_url | to_json }}
+          username: "{{ dashboard_pve_user }}!{{ dashboard_pve_token }}"
+          password: "{{ '{{' }}HOMEPAGE_VAR_PVE_SECRET{{ '}}' }}"
+          node: {{ dashboard_pve_node }}
+    - OPNsense:
+        href: "https://{{ homelab_hosts.opnsense.wan_ip }}:8443"
+        description: Firewall, reverse proxy, VPN · {{ homelab_hosts.opnsense.wan_ip }}
+        icon: opnsense.svg
+        proxmoxNode: {{ dashboard_pve_node }}
+        proxmoxVMID: {{ homelab_hosts.opnsense.vmid }}
+    - iLO 5:
+        href: https://192.168.0.2
+        description: Out-of-band management · 192.168.0.2
+        icon: mdi-console-network-outline

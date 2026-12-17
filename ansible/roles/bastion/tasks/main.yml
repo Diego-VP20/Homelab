@@ -1,0 +1,82 @@
+# SSH bastion: key + TOTP login, jump-only forwarding, host firewall, persistent logs.
+# Order matters: the TOTP file exists before sshd starts asking for it.
+- name: Packages (TOTP for PAM, nftables)
+  ansible.builtin.apt:
+    name: [libpam-google-authenticator, nftables]
+
+- name: TOTP secret is loaded (scripts/with-secrets)
+  ansible.builtin.assert:
+    that: lookup('env', 'BASTION_ADMIN_TOTP_SECRET') | length >= 16
+    quiet: true
+
+- name: TOTP secret directory
+  ansible.builtin.file:
+    path: /var/lib/google-authenticator
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+# No DISALLOW_REUSE/RATE_LIMIT: they make PAM rewrite the file. Brute force is covered
+# by PerSourcePenalties and the SSH key in front of it.
+- name: TOTP secret for admin (BASTION_ADMIN_TOTP_SECRET in secrets.sops.yaml)
+  ansible.builtin.copy:
+    dest: /var/lib/google-authenticator/admin
+    content: |
+      {{ lookup('env', 'BASTION_ADMIN_TOTP_SECRET') }}
+      " WINDOW_SIZE 3
+      " TOTP_AUTH
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+
+- name: PAM for sshd asks only for the TOTP code (no password)
+  ansible.builtin.lineinfile:
+    path: /etc/pam.d/sshd
+    regexp: '^#?\s*@include common-auth'
+    line: "# @include common-auth  (roles/bastion: TOTP instead of a password)"
+
+- name: PAM for sshd checks the TOTP code
+  ansible.builtin.lineinfile:
+    path: /etc/pam.d/sshd
+    line: auth required pam_google_authenticator.so secret=/var/lib/google-authenticator/${USER} user=root
+    insertafter: '^# @include common-auth'
+
+- name: sshd settings for the bastion
+  ansible.builtin.template:
+    src: sshd.conf.j2
+    dest: /etc/ssh/sshd_config.d/05-bastion.conf
+    mode: "0644"
+    validate: sshd -t -f %s
+  notify: reload sshd
+
+- name: Host firewall
+  ansible.builtin.template:
+    src: nftables.conf.j2
+    dest: /etc/nftables.conf
+    mode: "0755"
+    validate: nft -c -f %s
+  notify: reload nftables
+
+- name: Host firewall on at boot
+  ansible.builtin.systemd_service:
+    name: nftables
+    enabled: true
+    state: started
+
+- name: journald drop-in directory
+  ansible.builtin.file:
+    path: /etc/systemd/journald.conf.d
+    state: directory
+    mode: "0755"
+
+- name: Keep the journal (logins and jumps) across reboots
+  ansible.builtin.copy:
+    dest: /etc/systemd/journald.conf.d/10-bastion.conf
+    content: |
+      [Journal]
+      Storage=persistent
+      SystemMaxUse=500M
+    mode: "0644"
+  notify: restart journald

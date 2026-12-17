@@ -1,0 +1,31 @@
+{
+  "root": "/etc/step-ca/root.crt",
+  "crt": "/etc/step-ca/intermediate.crt",
+  "key": "/etc/step-ca/intermediate.key",
+  "address": ":443",
+  "dnsNames": {{ [ca_fqdn, ca_ip] | to_json }},
+  "logger": { "format": "text" },
+  "db": { "type": "badgerv2", "dataSource": "/var/lib/step-ca/db" },
+  "authority": {
+    "enableAdmin": false,
+    "policy": {
+      "x509": {
+        "allow": { "dns": {{ ca_allowed_dns | to_json }}, "ip": {{ ca_allowed_ips | to_json }} },
+        "allowWildcardNames": false
+      }
+    },
+    "provisioners": [
+      {
+        "type": "ACME",
+        "name": "acme",
+        "challenges": ["http-01", "tls-alpn-01"],
+        "claims": {
+          "minTLSCertDuration": "1h",
+          "defaultTLSCertDuration": "{{ ca_cert_duration }}",
+          "maxTLSCertDuration": "{{ ca_cert_duration }}",
+          "enableSSHCA": false
+        }
+      }
+    ]
+  }
+}

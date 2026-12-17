@@ -1,0 +1,21 @@
+# Managed by Ansible (roles/gitlab_runner). Edits here are overwritten.
+concurrent = {{ gitlab_runner_concurrent }}
+check_interval = 0
+
+[[runners]]
+  name = "{{ inventory_hostname }}"
+  url = "{{ gitlab_runner_url }}"
+  token = "{{ runner_token }}"
+  executor = "docker"
+  [runners.docker]
+    # gitlab-runner's own rootless Podman: a job escaping its container is still an
+    # unprivileged user on a VM whose firewall blocks every private network.
+    host = "unix:///run/user/{{ ansible_facts.getent_passwd['gitlab-runner'][1] }}/podman/podman.sock"
+    image = "{{ gitlab_runner_image }}"
+    privileged = false
+    security_opt = ["no-new-privileges"]
+    memory = "{{ gitlab_runner_job_memory }}"
+    cpus = "{{ gitlab_runner_job_cpus }}"
+    volumes = ["/cache"]
+    disable_cache = false
+    shm_size = 0

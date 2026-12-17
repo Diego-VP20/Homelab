@@ -1,0 +1,5 @@
+# Managed by Ansible (roles/dashboard). Read-only token, secret from the environment.
+{{ dashboard_pve_node }}:
+  url: {{ dashboard_pve_url }}
+  token: {{ dashboard_pve_user }}!{{ dashboard_pve_token }}
+  secret: "{{ '{{' }}HOMEPAGE_VAR_PVE_SECRET{{ '}}' }}"

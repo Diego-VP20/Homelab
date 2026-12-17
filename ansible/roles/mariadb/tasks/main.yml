@@ -1,0 +1,69 @@
+# Local MariaDB on the data disk: socket only (no TCP listener), root by unix socket only,
+# one user per app with a password from SOPS. Needs roles/data_disk first.
+- name: Directories (database on the data disk; config dirs before the package exists)
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0755"
+  loop: [/srv/mysql, /var/lib/mysql, /etc/mysql/mariadb.conf.d, /etc/systemd/system/mariadb.service.d]
+
+- name: Bind /srv/mysql to /var/lib/mysql (before the package initialises it)
+  ansible.builtin.lineinfile:
+    path: /etc/fstab
+    regexp: '^/srv/mysql '
+    line: /srv/mysql /var/lib/mysql none bind,nofail,x-systemd.requires-mounts-for=/srv 0 0
+
+- name: Bind mounted now
+  ansible.builtin.shell: |
+    mountpoint -q /var/lib/mysql && exit 0
+    systemctl daemon-reload && mount /var/lib/mysql && echo changed
+  register: bind
+  changed_when: "'changed' in bind.stdout"
+
+- name: Settings (no network, READ-COMMITTED as Nextcloud wants)
+  ansible.builtin.copy:
+    dest: /etc/mysql/mariadb.conf.d/90-homelab.cnf
+    content: |
+      # Managed by Ansible (roles/mariadb)
+      [mysqld]
+      skip-networking
+      transaction_isolation = READ-COMMITTED
+      innodb_buffer_pool_size = 256M
+    mode: "0644"
+  notify: restart mariadb
+
+- name: MariaDB server
+  ansible.builtin.apt:
+    name: mariadb-server
+    update_cache: true
+
+- name: Never start without the data disk
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/mariadb.service.d/data-disk.conf
+    content: |
+      [Unit]
+      RequiresMountsFor=/var/lib/mysql
+    mode: "0644"
+  register: dropin
+
+- name: Reload systemd
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+  when: dropin.changed
+
+- name: Apply settings now
+  ansible.builtin.meta: flush_handlers
+
+- name: Databases and users (password re-applied every run)
+  ansible.builtin.shell:
+    cmd: mariadb
+    stdin: |
+      CREATE DATABASE IF NOT EXISTS `{{ item.name }}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+      CREATE USER IF NOT EXISTS '{{ item.name }}'@'localhost';
+      ALTER USER '{{ item.name }}'@'localhost' IDENTIFIED BY '{{ item.password }}';
+      GRANT ALL PRIVILEGES ON `{{ item.name }}`.* TO '{{ item.name }}'@'localhost';
+  loop: "{{ mariadb_databases }}"
+  loop_control:
+    label: "{{ item.name }}"
+  no_log: true
+  changed_when: false

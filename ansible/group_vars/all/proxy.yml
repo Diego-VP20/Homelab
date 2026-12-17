@@ -3,4 +3,27 @@
 # records (details: docs/opnsense.md#reverse-proxy-how-a-service-registers).
 #   - name: git                      # becomes git.corp.dvpdev.me
 #     backend: http://10.10.10.30    # scheme://ip[:port]; prefer http, the proxy does TLS
-homelab_proxy_routes: []
+#     public_paths: [/app/*]         # optional: only these paths from home and servers; the rest
+#                                    # (admin UIs, APIs) only from the admin VPN
+# Don't name a route like a machine in hosts.yml: both get a DNS record.
+homelab_proxy_routes:
+  - name: sso # Keycloak; admin console and master realm only over the VPN
+    backend: http://10.10.10.12:8080
+    public_paths:
+      - /realms/corp/protocol/openid-connect/*
+      - /realms/corp/login-actions/*
+      - /realms/corp/account*
+      - /realms/corp/.well-known/*
+      - /resources/*
+  - name: grafana
+    backend: http://10.10.10.20:3000
+  - name: nextcloud # host cloud; route name differs from the host name on purpose
+    backend: http://10.10.10.40
+  - name: bookstack # host wiki
+    backend: http://10.10.10.41
+  - name: home # Homepage dashboard (host dash, roles/dashboard)
+    backend: http://10.10.10.14:3000
+  - name: gitlab # GitLab web (host of a different name, so the DNS records don't clash)
+    backend: http://10.10.10.30
+  - name: registry # GitLab container registry
+    backend: http://10.10.10.30:5050

@@ -1,0 +1,153 @@
+# BookStack on Apache + mod_php, MariaDB from roles/mariadb. The code belongs to the
+# `bookstack` user (read-only for the web server); only storage/ (on the data disk) and
+# bootstrap/cache are writable by www-data.
+- name: Packages
+  ansible.builtin.apt:
+    name: [apache2, libapache2-mod-php, composer, unzip, "php{{ php_version }}-curl", "php{{ php_version }}-gd",
+           "php{{ php_version }}-ldap", "php{{ php_version }}-mbstring", "php{{ php_version }}-mysql",
+           "php{{ php_version }}-xml", "php{{ php_version }}-zip"]
+    update_cache: true
+
+- name: PHP settings
+  ansible.builtin.copy:
+    dest: /etc/php/{{ php_version }}/apache2/conf.d/90-homelab.ini
+    content: |
+      ; Managed by Ansible (roles/bookstack)
+      expose_php = Off
+      upload_max_filesize = 100M
+      post_max_size = 100M
+    mode: "0644"
+  notify: reload apache
+
+- name: Apache modules
+  ansible.builtin.command: a2enmod rewrite headers
+  register: mods
+  changed_when: "'Enabling' in mods.stdout"
+  notify: reload apache
+
+- name: Hide versions in Apache headers and error pages
+  ansible.builtin.copy:
+    dest: /etc/apache2/conf-available/homelab.conf
+    content: |
+      ServerTokens Prod
+      ServerSignature Off
+      TraceEnable Off
+    mode: "0644"
+  notify: reload apache
+
+- name: Site
+  ansible.builtin.template:
+    src: vhost.conf.j2
+    dest: /etc/apache2/sites-available/bookstack.conf
+    mode: "0644"
+  notify: reload apache
+
+- name: Enable site, drop the default one
+  ansible.builtin.shell: |
+    out=$(a2enconf homelab; a2ensite bookstack; a2dissite 000-default)
+    echo "$out" | grep -qE 'Enabling|default disabled' && echo changed || true
+  register: site
+  changed_when: "'changed' in site.stdout"
+  notify: reload apache
+
+- name: Code owner
+  ansible.builtin.user:
+    name: bookstack
+    system: true
+    home: /var/lib/bookstack
+    shell: /usr/sbin/nologin
+
+- name: Download the pinned release
+  ansible.builtin.get_url:
+    url: https://github.com/BookStackApp/BookStack/archive/refs/tags/{{ bookstack_version }}.tar.gz
+    dest: /var/cache/bookstack-{{ bookstack_version }}.tar.gz
+    checksum: sha256:{{ bookstack_sha256 }}
+    mode: "0644"
+
+- name: Release directory
+  ansible.builtin.file:
+    path: /var/www/bookstack-{{ bookstack_version }}
+    state: directory
+    owner: bookstack
+    group: bookstack
+    mode: "0755"
+
+- name: Unpack
+  ansible.builtin.unarchive:
+    src: /var/cache/bookstack-{{ bookstack_version }}.tar.gz
+    dest: /var/www/bookstack-{{ bookstack_version }}
+    remote_src: true
+    owner: bookstack
+    group: bookstack
+    extra_opts: [--strip-components=1]
+    creates: /var/www/bookstack-{{ bookstack_version }}/artisan
+
+- name: PHP dependencies (composer.lock pins them)
+  ansible.builtin.command:
+    cmd: sudo -u bookstack -H composer install --no-dev --no-interaction --no-progress --optimize-autoloader
+    chdir: /var/www/bookstack-{{ bookstack_version }}
+    creates: /var/www/bookstack-{{ bookstack_version }}/vendor/autoload.php
+
+- name: storage/ lives on the data disk, shared by all releases
+  ansible.builtin.shell: |
+    r=/var/www/bookstack-{{ bookstack_version }}
+    [ -L "$r/storage" ] && exit 0
+    mkdir -p /srv/bookstack/storage
+    cp -an "$r/storage"/. /srv/bookstack/storage/
+    chown -R www-data:www-data /srv/bookstack && chmod 0750 /srv/bookstack /srv/bookstack/storage
+    rm -rf "$r/storage" && ln -s /srv/bookstack/storage "$r/storage"
+    chown www-data:www-data "$r/bootstrap/cache"
+    echo changed
+  register: storage
+  changed_when: "'changed' in storage.stdout"
+
+- name: Settings (.env, secrets from SOPS)
+  ansible.builtin.template:
+    src: env.j2
+    dest: /var/www/bookstack-{{ bookstack_version }}/.env
+    owner: root
+    group: www-data
+    mode: "0640"
+  no_log: true
+
+- name: Database migrations
+  ansible.builtin.command:
+    cmd: sudo -u www-data php artisan migrate --force --no-interaction
+    chdir: /var/www/bookstack-{{ bookstack_version }}
+  register: migrate
+  changed_when: "'Nothing to migrate' not in migrate.stdout"
+
+- name: Switch to this release
+  ansible.builtin.file:
+    src: /var/www/bookstack-{{ bookstack_version }}
+    dest: /var/www/bookstack
+    state: link
+  notify: reload apache
+
+# A fresh install ships admin@admin.com / password. `create-admin --initial` turns that
+# account into ours (password from SOPS). Registration stays off (default).
+# Roles follow AD groups at OIDC login. MFA for admins is enforced here only for local logins;
+# with OIDC, Keycloak already asks for TOTP on every login.
+- name: Own admin, role mapping, MFA
+  ansible.builtin.shell: |
+    q() { mariadb -N bookstack -e "$1"; }
+    if [ -n "$(q "select id from users where email='admin@admin.com'")" ]; then
+      sudo -u www-data --preserve-env=ADMIN_PASS sh -c 'php artisan bookstack:create-admin --initial \
+        --email="$0" --name=Admin --password="$ADMIN_PASS"' '{{ bookstack_admin_email }}' >/dev/null
+      echo changed
+    fi
+    {% for role, group in bookstack_role_groups.items() %}
+    [ "$(q "select external_auth_id from roles where system_name='{{ role }}' or (system_name='' and lower(display_name)='{{ role }}')")" = '{{ group }}' ] || {
+      q "update roles set external_auth_id='{{ group }}' where system_name='{{ role }}' or (system_name='' and lower(display_name)='{{ role }}')"; echo changed; }
+    {% endfor %}
+    mfa={{ '1' if bookstack_auth_method == 'standard' else '0' }}
+    if [ "$(q "select mfa_enforced from roles where system_name='admin'")" != "$mfa" ]; then
+      q "update roles set mfa_enforced=$mfa where system_name='admin'" && echo changed
+    fi
+  args:
+    chdir: /var/www/bookstack
+  environment:
+    ADMIN_PASS: "{{ bookstack_admin_password }}"
+  register: admin
+  changed_when: "'changed' in admin.stdout"
+  no_log: true

@@ -24,7 +24,7 @@ admin VPN 10.99.0.0/24 ───────── wg0 10.99.0.1     ┘
 | lab → firewall | DNS only |
 | lab → internet | yes (NAT on 192.168.0.4) |
 | lab → home LAN, servers, VPN | blocked and logged |
-| admin VPN → servers, lab, firewall | yes |
+| admin VPN → servers, lab, firewall | yes (SSH into servers only via the [bastion](bastion.md)) |
 
 No DHCP anywhere: every machine has a static address (cloud-init). No IPv6.
 
@@ -73,18 +73,22 @@ Then the normal run updates to the latest patch and installs the Caddy plugin.
    ```
 2. Run the firewall play. It adds a Caddy site (`/usr/local/etc/caddy/caddy.d/homelab.conf`)
    and a DNS record `git.corp.dvpdev.me → 192.168.0.4` in Unbound.
+   Optional `public_paths: [/app/*, ...]`: only those paths answer from home and servers,
+   everything else (admin UIs, APIs) only from the admin VPN (404 otherwise). Don't name a
+   route like a machine in `hosts.yml`: both get a DNS record.
 3. Nothing to open on OPNsense: the firewall may always reach the servers net. If the
    service runs its own host firewall, allow its port from 10.10.10.1.
 
 Notes for services:
-- The proxy terminates TLS. Prefer plain `http://` backends; `https://` backends work, but
-  their certificate is not verified until step-ca exists.
+- The proxy terminates TLS. Prefer plain `http://` backends. `https://` backends are
+  verified against the homelab root, with the backend's `<host>.corp.dvpdev.me` (from its IP
+  in `hosts.yml`) as server name; see [pki](pki.md).
 - The proxy talks to backends from 10.10.10.1. Services that need the client's address get it
   from `X-Forwarded-For` (trust 10.10.10.1 only).
-- Certificates: Caddy's own local CA signs every name for now. Trust its root on your devices:
-  `ssh root@192.168.0.4 cat /var/db/caddy/data/caddy/pki/authorities/local/root.crt`.
-  Once step-ca runs (10.10.10.11), `templates/homelab.global.j2` switches to its ACME
-  directory (`acme_ca` + `acme_ca_root`) and devices trust the step-ca root instead.
+- Certificates: one Let's Encrypt wildcard `*.corp.dvpdev.me` via Cloudflare DNS-01
+  (`templates/homelab-acme.global.j2`), so devices trust it out of the box. All routes are
+  host matchers inside that one site (`templates/homelab.conf.j2`); unknown names are dropped.
+  Details: [pki](pki.md#lets-encrypt-on-the-proxy).
 - Anything that isn't HTTP(S) (SSH, RDP, databases) goes over the admin VPN, not the proxy.
 
 ## DNS
@@ -95,8 +99,9 @@ Notes for services:
 - Home devices: send only `corp.dvpdev.me` to 192.168.0.4 (split DNS), e.g. on Linux
   `resolvectl dns <if> 192.168.0.4 && resolvectl domain <if> ~corp.dvpdev.me`; on Windows
   `Add-DnsClientNrptRule -Namespace ".corp.dvpdev.me" -NameServers 192.168.0.4`.
-- When dc01 exists, the DC thread adds an Unbound domain override `corp.dvpdev.me → 10.10.10.10`
-  and moves these records into AD DNS (names still pointing at the proxy).
+- Once dc01 exists, Unbound forwards the rest of `corp.dvpdev.me` (AD's SRV records, dynamic
+  names) to 10.10.10.10. Its own records above still win, so names resolve when dc01 is down;
+  AD DNS gets the same records from the same YAML ([dc01](dc01.md#dns)).
 
 ## Admin VPN (WireGuard)
 

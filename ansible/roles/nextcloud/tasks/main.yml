@@ -1,0 +1,248 @@
+# Nextcloud on Apache + mod_php (the .htaccess shipped by Nextcloud carries the hardening),
+# MariaDB from roles/mariadb. Code on the OS disk (reproducible); data and config.php
+# (holds the instance secret) on the data disk under /srv/nextcloud.
+- name: Packages
+  ansible.builtin.apt:
+    name: [apache2, libapache2-mod-php, bzip2, jq, "php{{ php_version }}-apcu", "php{{ php_version }}-bcmath",
+           "php{{ php_version }}-curl", "php{{ php_version }}-gd", "php{{ php_version }}-gmp",
+           "php{{ php_version }}-intl", "php{{ php_version }}-mbstring", "php{{ php_version }}-mysql",
+           "php{{ php_version }}-xml", "php{{ php_version }}-zip"]
+    update_cache: true
+
+- name: PHP settings (web and CLI)
+  ansible.builtin.copy:
+    dest: /etc/php/{{ php_version }}/{{ item }}/conf.d/90-homelab.ini
+    content: |
+      ; Managed by Ansible (roles/nextcloud)
+      expose_php = Off
+      memory_limit = 512M
+      upload_max_filesize = 2G
+      post_max_size = 2G
+      max_execution_time = 3600
+      output_buffering = Off
+      apc.enable_cli = 1
+      opcache.interned_strings_buffer = 32
+      opcache.memory_consumption = 256
+    mode: "0644"
+  loop: [apache2, cli]
+  notify: reload apache
+
+- name: Apache modules
+  ansible.builtin.command: a2enmod rewrite headers env dir mime
+  register: mods
+  changed_when: "'Enabling' in mods.stdout"
+  notify: reload apache
+
+- name: Hide versions in Apache headers and error pages
+  ansible.builtin.copy:
+    dest: /etc/apache2/conf-available/homelab.conf
+    content: |
+      ServerTokens Prod
+      ServerSignature Off
+      TraceEnable Off
+    mode: "0644"
+  notify: reload apache
+
+- name: Site
+  ansible.builtin.template:
+    src: vhost.conf.j2
+    dest: /etc/apache2/sites-available/nextcloud.conf
+    mode: "0644"
+  notify: reload apache
+
+- name: Enable site, drop the default one
+  ansible.builtin.shell: |
+    out=$(a2enconf homelab; a2ensite nextcloud; a2dissite 000-default)
+    echo "$out" | grep -qE 'Enabling|default disabled' && echo changed || true
+  register: site
+  changed_when: "'changed' in site.stdout"
+  notify: reload apache
+
+- name: Data and config directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: www-data
+    group: www-data
+    mode: "0750"
+  loop: [/srv/nextcloud, /srv/nextcloud/data, /srv/nextcloud/config]
+
+- name: Download the pinned release
+  ansible.builtin.get_url:
+    url: https://download.nextcloud.com/server/releases/nextcloud-{{ nextcloud_version }}.tar.bz2
+    dest: /var/cache/nextcloud-{{ nextcloud_version }}.tar.bz2
+    checksum: sha256:{{ nextcloud_sha256 }}
+    mode: "0644"
+
+- name: Unpack (first install only)
+  ansible.builtin.unarchive:
+    src: /var/cache/nextcloud-{{ nextcloud_version }}.tar.bz2
+    dest: /var/www
+    remote_src: true
+    owner: www-data
+    group: www-data
+    creates: /var/www/nextcloud/occ
+
+- name: Config directory lives on the data disk
+  ansible.builtin.shell: |
+    c=/var/www/nextcloud/config
+    [ -L "$c" ] && exit 0
+    cp -an "$c"/. /srv/nextcloud/config/ && rm -rf "$c" && ln -s /srv/nextcloud/config "$c" && echo changed
+  register: cfglink
+  changed_when: "'changed' in cfglink.stdout"
+
+- name: Homelab settings (holds the SMTP password)
+  ansible.builtin.template:
+    src: homelab.config.php.j2
+    dest: /srv/nextcloud/config/homelab.config.php
+    owner: www-data
+    group: www-data
+    mode: "0640"
+  no_log: true
+
+- name: Install (once; the admin password comes from SOPS)
+  ansible.builtin.shell: |
+    sudo -u www-data php occ status --output=json | grep -q '"installed":true' && exit 0
+    sudo -u www-data --preserve-env=DB_PASS,ADMIN_PASS php occ maintenance:install --no-interaction --database mysql --database-host localhost \
+      --database-name nextcloud --database-user nextcloud --database-pass "$DB_PASS" \
+      --admin-user {{ nextcloud_admin_user }} --admin-pass "$ADMIN_PASS" \
+      --data-dir /srv/nextcloud/data >/dev/null
+    sudo -u www-data php occ maintenance:update:htaccess >/dev/null
+    echo changed
+  args:
+    chdir: /var/www/nextcloud
+  environment:
+    DB_PASS: "{{ nextcloud_db_password }}"
+    ADMIN_PASS: "{{ nextcloud_admin_password }}"
+  register: install
+  changed_when: "'changed' in install.stdout"
+  no_log: true
+
+- name: Apps on/off
+  ansible.builtin.shell: |
+    occ() { sudo -u www-data php occ "$@"; }
+    list=$(occ app:list --output=json)
+    for a in {{ nextcloud_apps_enabled | join(' ') }}; do
+      echo "$list" | jq -e --arg a "$a" '.enabled[$a]' >/dev/null && continue
+      occ app:install "$a" >/dev/null 2>&1 || occ app:enable "$a" >/dev/null; echo "changed $a"
+    done
+    for a in {{ nextcloud_apps_disabled | join(' ') }}; do
+      echo "$list" | jq -e --arg a "$a" '.enabled[$a]' >/dev/null || continue
+      occ app:disable "$a" >/dev/null; echo "changed $a"
+    done
+  args:
+    chdir: /var/www/nextcloud
+  register: apps
+  changed_when: "'changed' in apps.stdout"
+
+- name: Admins must use a second factor (TOTP, set up at first login)
+  ansible.builtin.shell: |
+    occ() { sudo -u www-data php occ "$@"; }
+    occ twofactorauth:enforce | grep -q 'group(s) admin$' && exit 0
+    occ twofactorauth:enforce --on --group admin >/dev/null && echo changed
+  args:
+    chdir: /var/www/nextcloud
+  register: tfa
+  changed_when: "'changed' in tfa.stdout"
+
+- name: App settings
+  ansible.builtin.shell: |
+    # Typed booleans read back as 1 for "yes".
+    occ() { sudo -u www-data php occ "$@"; }
+    {% for app, key, value in nextcloud_app_config %}
+    v=$(occ config:app:get {{ app }} {{ key }}); [ "$v" = "{{ value }}" ] || [ "${v}{{ value }}" = 1yes ] || { occ config:app:set {{ app }} {{ key }} --value="{{ value }}" >/dev/null; echo "changed {{ key }}"; }
+    {% endfor %}
+  args:
+    chdir: /var/www/nextcloud
+  register: appcfg
+  changed_when: "'changed' in appcfg.stdout"
+
+- name: Sign-in through Keycloak (user_oidc; PKCE forced, AD groups hl-* provisioned)
+  ansible.builtin.shell: |
+    occ() { sudo -u www-data --preserve-env=SSO_SECRET php occ "$@"; }
+    occ user_oidc:provider keycloak --output=json >/dev/null 2>&1 || echo changed
+    occ user_oidc:provider keycloak --clientid=nextcloud --clientsecret-env=SSO_SECRET \
+      --discoveryuri='{{ nextcloud_sso_discovery }}' --scope='openid email profile groups' \
+      --unique-uid=0 --mapping-uid=preferred_username --mapping-display-name=name --mapping-email=email \
+      --mapping-groups=groups --group-provisioning=1 --group-whitelist-regex='/^hl-/' \
+      --send-id-token-hint=1 --check-bearer=0 >/dev/null
+  args:
+    chdir: /var/www/nextcloud
+  environment:
+    SSO_SECRET: "{{ nextcloud_sso_secret }}"
+  register: oidc
+  changed_when: "'changed' in oidc.stdout"
+  no_log: true
+
+- name: Admin group follows AD (hl-admins + the local break-glass admin)
+  ansible.builtin.copy:
+    dest: /usr/local/sbin/nextcloud-sync-admins
+    content: |
+      #!/bin/bash
+      # Managed by Ansible (roles/nextcloud). Runs as www-data after every cron run.
+      # admin = {{ nextcloud_admin_user }} + members of {{ nextcloud_sso_admin_group }} (provisioned by user_oidc at login).
+      set -euo pipefail
+      occ() { php /var/www/nextcloud/occ "$@"; }
+      groups=$(occ group:list --output=json)
+      want=$(jq -r '((.["{{ nextcloud_sso_admin_group }}"] // []) + ["{{ nextcloud_admin_user }}"])[]' <<<"$groups" | sort -u)
+      have=$(jq -r '(.admin // [])[]' <<<"$groups" | sort -u)
+      comm -23 <(echo "$want") <(echo "$have") | while read -r u; do [ -n "$u" ] && occ group:adduser admin "$u"; done
+      comm -13 <(echo "$want") <(echo "$have") | while read -r u; do [ -n "$u" ] && occ group:removeuser admin "$u"; done
+    mode: "0755"
+
+- name: Background jobs and weekly app updates (systemd timers)
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/{{ item.name }}
+    content: "{{ item.content }}"
+    mode: "0644"
+  loop:
+    - name: nextcloud-cron.service
+      content: |
+        [Unit]
+        Description=Nextcloud background jobs
+        RequiresMountsFor=/srv
+        [Service]
+        Type=oneshot
+        User=www-data
+        ExecStart=/usr/bin/php -f /var/www/nextcloud/cron.php
+        ExecStartPost=/usr/local/sbin/nextcloud-sync-admins
+    - name: nextcloud-cron.timer
+      content: |
+        [Timer]
+        OnBootSec=5min
+        OnUnitActiveSec=5min
+        [Install]
+        WantedBy=timers.target
+    - name: nextcloud-apps-update.service
+      content: |
+        [Unit]
+        Description=Update Nextcloud apps (security fixes ship in app updates)
+        RequiresMountsFor=/srv
+        [Service]
+        Type=oneshot
+        User=www-data
+        ExecStart=/usr/bin/php /var/www/nextcloud/occ app:update --all
+    - name: nextcloud-apps-update.timer
+      content: |
+        [Timer]
+        OnCalendar=Sun 03:30
+        Persistent=true
+        [Install]
+        WantedBy=timers.target
+  loop_control:
+    label: "{{ item.name }}"
+  register: units
+
+- name: Timers running
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    enabled: true
+    state: started
+    daemon_reload: "{{ units.changed }}"
+  loop: [nextcloud-cron.timer, nextcloud-apps-update.timer]
+
+- name: Upgrade Nextcloud to the latest stable patch (--tags upgrade)
+  ansible.builtin.command:
+    cmd: sudo -u www-data php updater/updater.phar --no-interaction
+    chdir: /var/www/nextcloud
+  tags: [never, upgrade]

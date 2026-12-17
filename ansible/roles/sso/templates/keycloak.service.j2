@@ -1,0 +1,38 @@
+# Managed by Ansible (roles/sso)
+[Unit]
+Description=Keycloak
+After=network-online.target postgresql.service
+Wants=network-online.target
+Requires=postgresql.service
+
+[Service]
+User=keycloak
+Group=keycloak
+EnvironmentFile=/etc/keycloak/keycloak.env
+Environment=JAVA_OPTS_KC_HEAP=-XX:MaxRAMPercentage=50
+ExecStart={{ sso_home }}/bin/kc.sh start --optimized
+TimeoutStartSec=300
+Restart=on-failure
+# Code and config read-only for the service; only data/ (caches, tmp) is writable.
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths={{ sso_home }}/data
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

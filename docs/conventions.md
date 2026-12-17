@@ -17,6 +17,7 @@ How this repo is laid out and how a service adds its piece. Read this before bui
 | `tofu/modules/debian-vms/` | Builds all Debian VMs of one service from `hosts.yml`. |
 | `secrets.sops.yaml` | Repo secrets, encrypted with SOPS + age. |
 | `docs/` | This page, [security](security.md), [state](STATE.md), [install](proxmox-install.md), [opnsense](opnsense.md), [lab-win11](lab-win11.md). |
+| `docs/` | This page, [security](security.md), [state](STATE.md), [install](proxmox-install.md), [opnsense](opnsense.md), [pki](pki.md), [bastion](bastion.md), [dc01](dc01.md), [sso](sso.md), [monitoring](monitoring.md), [cloud-wiki](cloud-wiki.md), [dashboard](dashboard.md). |
 
 Separate stacks mean separate state files, so threads working on different services never
 overwrite each other's state. Only one person or thread applies a given stack at a time.
@@ -26,7 +27,7 @@ overwrite each other's state. Only one person or thread applies a given stack at
 | Net | Bridge | CIDR | Gateway / DNS | Purpose |
 | --- | --- | --- | --- | --- |
 | `lan` | vmbr0 (eno1) | 192.168.0.0/24 | 192.168.0.1 | Home LAN. Only the host, iLO and OPNsense's WAN leg. |
-| `servers` | vmbr1 (no uplink, no host IP) | 10.10.10.0/24 | 10.10.10.1 (OPNsense) / 10.10.10.10 (dc01) | All services. |
+| `servers` | vmbr1 (no uplink, no host IP) | 10.10.10.0/24 | 10.10.10.1 (OPNsense; forwards `corp.dvpdev.me` to dc01). Windows members: 10.10.10.10 | All services. |
 | `lab` | vmbr2 (no uplink, no host IP) | 10.66.0.0/24 | 10.66.0.1 (OPNsense) | Isolated stealth Windows 11 VM. Internet only, never to `lan` or `servers`. |
 | admin VPN | WireGuard on OPNsense | 10.99.0.0/24 | | D.'s devices, to reach `servers` for SSH/Ansible. |
 
@@ -51,14 +52,15 @@ points (disks are thin on ZFS). Keep 250 to 300 GB of the SSD actually free.
 | opnsense | 10.10.10.1, 10.66.0.1, 192.168.0.4 | 101 | OPNsense | firewall, router, reverse proxy, WireGuard |
 | dc01 | 10.10.10.10 | 110 | Windows Server Core | AD DS, DNS, AD CS |
 | ca | 10.10.10.11 | 111 | Debian | step-ca |
-| sso | 10.10.10.12 | 112 | Debian | Keycloak |
+| keycloak | 10.10.10.12 | 112 | Debian | Keycloak (served as `sso`, see [sso](sso.md)) |
 | bastion | 10.10.10.13 | 113 | Debian | SSH bastion |
+| dash | 10.10.10.14 | 114 | Debian | Homepage dashboard ([dashboard](dashboard.md)) |
 | mon | 10.10.10.20 | 120 | Debian | Prometheus, Grafana, Loki (7-day retention) |
 | git | 10.10.10.30 | 130 | Debian | GitLab |
 | runner | 10.10.10.31 | 131 | Debian | GitLab runner |
 | bao | 10.10.10.32 | 132 | Debian | OpenBao |
-| cloud | 10.10.10.40 | 140 | Debian | Nextcloud |
-| wiki | 10.10.10.41 | 141 | Debian | Wiki |
+| cloud | 10.10.10.40 | 140 | Debian | Nextcloud (route `nextcloud`) |
+| wiki | 10.10.10.41 | 141 | Debian | BookStack wiki (route `bookstack`) |
 | mail | 10.10.10.45 | 145 | Debian | Postfix + Dovecot (internal only) |
 | k3s01, k3s02 | 10.10.10.50, .51 | 150, 151 | Debian | k3s |
 | win11 | 10.10.10.60 | 160 | Windows 11 Ent. | optional domain-joined client |
@@ -85,10 +87,13 @@ The home router can't route to 10.10.10.0/24, so home devices only ever talk to 
 - Inside `servers` and over the admin VPN the same names resolve to 192.168.0.4 too (the
   firewall answers on all its addresses); once dc01 exists it serves them from AD DNS.
 - The proxy (Caddy on OPNsense) terminates TLS and forwards to the backend. Certificates come
-  from Caddy's local CA until step-ca exists, then from step-ca (ACME).
+  from Let's Encrypt (one wildcard, Cloudflare DNS-01), so devices need nothing installed.
+  Services that need their own certificate get it from step-ca, see [pki](pki.md).
 - A service adds its route to `ansible/group_vars/all/proxy.yml`. The OPNsense role turns
   that list into Caddy sites and DNS records. Details: [opnsense](opnsense.md#reverse-proxy-how-a-service-registers).
 - Admin access (SSH, Ansible, RDP) goes through WireGuard on OPNsense, never through the proxy.
+  SSH into the servers net goes through the [bastion](bastion.md) (key + TOTP).
+  SSH into the servers net goes through the [bastion](bastion.md) (key + TOTP).
 - Nothing is port-forwarded on the home router.
 
 ## Secrets
@@ -116,11 +121,10 @@ The home router can't route to 10.10.10.0/24, so home devices only ever talk to 
 - **LXC**: the Debian 13 template is on the host (`pve_host`). Use
   `proxmox_virtual_environment_container` directly, unprivileged, no nesting unless needed.
   Prefer VMs for anything exposed.
-- **Windows (plan)**: the Windows thread builds one template per edition (Server 2025 Core,
-  Win11 Enterprise) with an `autounattend.xml` and VirtIO drivers, sysprepped and stored as VM
-  9000+. Services then clone it in their stack (`clone` block) and Ansible (WinRM over HTTPS
-  or SSH) joins the domain. ISOs are fetched with `proxmox_download_file` (`content_type = iso`)
-  in that thread's stack.
+- **Windows Server**: no template yet (dc01 is the only one). `tofu/stacks/dc01` downloads the
+  pinned evaluation and VirtIO ISOs; `roles/dc01` installs unattended from an answer-file CD
+  and manages the host over WinRM (HTTPS, admin VPN only). Build a sysprepped template (VM
+  9000+) once a second Windows Server is needed. See [dc01](dc01.md).
 - **Lab stealth VM** is not built from a template: e1000e NIC, SATA disk, no VirtIO, no guest
   agent, TPM + Secure Boot, 256 GB thin disk. The hidden-hypervisor and SMBIOS/disk/MAC spoofing
   `args` can only be set by root@pam, so the lab thread sets them with Ansible over root SSH
@@ -136,6 +140,8 @@ The home router can't route to 10.10.10.0/24, so home devices only ever talk to 
    ```bash
    mkdir tofu/stacks/<name> && ln -s ../_common/versions.tf ../_common/variables.tf tofu/stacks/<name>/
    ```
+   A host that keeps data gets `data_disk_gb` in `hosts.yml` (second disk, mounted at `/srv` by
+   `roles/data_disk`). Firewall the VM with `modules/vm-firewall` (see `tofu/stacks/cloud`).
    For Debian hosts, `main.tf` is just:
    ```hcl
    module "vms" {
@@ -146,6 +152,7 @@ The home router can't route to 10.10.10.0/24, so home devices only ever talk to 
 4. Add the host to the right group in `ansible/inventory.yml`, create `ansible/roles/<name>/`
    and add a play to `ansible/site.yml`.
 5. Put secrets in `secrets.sops.yaml` and proxy routes in `ansible/group_vars/all/proxy.yml`.
+   Metrics, dashboards and alerts: see [monitoring](monitoring.md#adding-your-service-convention).
 6. Run `make plan STACK=<name>`, `make apply STACK=<name>`, `make deploy`. Commit the changed
    `tofu/stacks/<name>/terraform.tfstate` and `.terraform.lock.hcl` in the same PR.
 7. Add a line to [STATE.md](STATE.md).

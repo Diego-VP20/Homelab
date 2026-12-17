@@ -1,0 +1,22 @@
+# Managed by Ansible (roles/sso). Build options change -> kc.sh build runs (handler).
+db=postgres
+db-url-host=localhost
+db-username=keycloak
+# db-password comes from KC_DB_PASSWORD in /etc/keycloak/keycloak.env
+
+# Behind the OPNsense proxy, which terminates TLS. Only the proxy may set X-Forwarded-*.
+hostname={{ sso_hostname }}
+http-enabled=true
+http-port=8080
+proxy-headers=xforwarded
+proxy-trusted-addresses={{ sso_proxy_ip }}
+
+# Health and metrics on the management port 9000, localhost only (Alloy scrapes it locally).
+http-management-host=127.0.0.1
+health-enabled=true
+metrics-enabled=true
+
+features-disabled={{ sso_features_disabled | join(',') }}
+
+# Extra CA roots (AD CS for LDAPS), on top of the Java defaults. Hostnames are verified.
+truststore-paths=/etc/keycloak/truststore

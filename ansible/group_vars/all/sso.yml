@@ -1,0 +1,23 @@
+# Apps that sign in through Keycloak (realm "corp", issuer https://sso.corp.dvpdev.me/realms/corp).
+# The sso role creates one confidential OIDC client per entry. Conventions: docs/sso.md.
+#   - id: gitlab                       # client_id; secret = SOPS key SSO_CLIENT_GITLAB_SECRET
+#     name: GitLab
+#     redirect_uris: [https://gitlab.corp.dvpdev.me/users/auth/openid_connect/callback]
+#     post_logout_redirect_uris: [https://gitlab.corp.dvpdev.me/]   # optional
+#     pkce: false                      # optional, only if the app can't send PKCE S256
+homelab_sso_clients:
+  - id: grafana
+    name: Grafana
+    redirect_uris: [https://grafana.corp.dvpdev.me/login/generic_oauth]
+    post_logout_redirect_uris: [https://grafana.corp.dvpdev.me/login]
+  - id: nextcloud
+    name: Nextcloud
+    redirect_uris: [https://nextcloud.corp.dvpdev.me/apps/user_oidc/code]
+    post_logout_redirect_uris: [https://nextcloud.corp.dvpdev.me/]
+  - id: bookstack
+    name: BookStack
+    redirect_uris: [https://bookstack.corp.dvpdev.me/oidc/callback]
+    post_logout_redirect_uris: [https://bookstack.corp.dvpdev.me/]
+  - id: gitlab
+    name: GitLab
+    redirect_uris: [https://gitlab.corp.dvpdev.me/users/auth/openid_connect/callback]

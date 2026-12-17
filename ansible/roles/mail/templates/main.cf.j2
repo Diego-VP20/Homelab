@@ -1,0 +1,54 @@
+# {{ ansible_managed }} (role mail). Internal-only: accepts mail for {{ domain }} from
+# authenticated logins (587) and from this host (127.0.0.1:25), delivers it to Dovecot,
+# and never sends anything anywhere else. See docs/mail.md.
+compatibility_level = 3.10
+myhostname = {{ mail_fqdn }}
+mydomain = {{ domain }}
+myorigin = $mydomain
+mydestination = $myhostname, localhost.$mydomain, localhost, $mydomain
+inet_interfaces = all
+inet_protocols = ipv4
+mynetworks = 127.0.0.0/8
+smtpd_banner = $myhostname ESMTP
+biff = no
+append_dot_mydomain = no
+readme_directory = no
+
+# Delivery: aliases, then every local recipient to Dovecot over LMTP. Dovecot looks the user
+# up in AD (Mail Users) and refuses unknown ones, so typos bounce to the (internal) sender.
+alias_maps = hash:/etc/aliases
+alias_database = hash:/etc/aliases
+local_recipient_maps =
+mailbox_transport = lmtp:unix:private/dovecot-lmtp
+recipient_delimiter = +
+message_size_limit = {{ mail_message_size_limit }}
+mailbox_size_limit = 0
+
+# Nothing leaves this server: no relayhost, and any non-local destination is an error.
+relayhost =
+relay_domains =
+default_transport = error:5.7.1 internal-only mail server, external delivery is disabled
+relay_transport = $default_transport
+
+# Clients: no relaying, no user probing, polite HELO only.
+smtpd_relay_restrictions = reject_unauth_destination, permit_mynetworks, permit_sasl_authenticated, reject
+smtpd_helo_required = yes
+disable_vrfy_command = yes
+smtpd_client_auth_rate_limit = 30
+smtpd_sender_login_maps = pcre:/etc/postfix/sender_login.pcre
+
+# Authentication through Dovecot (AD), only switched on for submission in master.cf.
+smtpd_sasl_type = dovecot
+smtpd_sasl_path = private/auth
+smtpd_sasl_auth_enable = no
+smtpd_sasl_security_options = noanonymous
+smtpd_tls_auth_only = yes
+
+# TLS: modern only.
+smtpd_tls_cert_file = {{ mail_tls_cert }}
+smtpd_tls_key_file = {{ mail_tls_key }}
+smtpd_tls_security_level = may
+smtpd_tls_protocols = >=TLSv1.2
+smtpd_tls_mandatory_protocols = >=TLSv1.2
+smtpd_tls_mandatory_ciphers = high
+smtpd_tls_loglevel = 1

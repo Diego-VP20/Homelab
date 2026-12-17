@@ -1,0 +1,6 @@
+# {{ ansible_managed }} (role mail). From address -> AD login allowed to use it
+# (reject_sender_login_mismatch on submission). Logins are lowercased by Dovecot.
+{% for local, login in mail_sender_aliases | dictsort %}
+/^{{ local | regex_escape }}@{{ domain | regex_escape }}$/	{{ login | lower }}
+{% endfor %}
+/^([^@+]+)(\+[^@]*)?@{{ domain | regex_escape }}$/	${1}

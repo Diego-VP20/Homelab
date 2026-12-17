@@ -1,0 +1,19 @@
+# Managed by Ansible (roles/k3s). API audit policy (CIS 1.2.16-19, 3.2): who did what, without
+# request bodies (no secrets in the log). Health checks and node leases are noise.
+apiVersion: audit.k8s.io/v1
+kind: Policy
+omitStages: [RequestReceived]
+rules:
+  - level: None
+    nonResourceURLs: [/healthz*, /livez*, /readyz*, /version]
+  - level: None
+    resources:
+      - group: coordination.k8s.io
+        resources: [leases]
+  - level: None # control-plane and node reads: most of the volume, no human behind them
+    users: [system:apiserver, system:kube-controller-manager, system:kube-scheduler, system:kube-proxy]
+    verbs: [get, list, watch]
+  - level: None
+    userGroups: [system:nodes]
+    verbs: [get, list, watch]
+  - level: Metadata

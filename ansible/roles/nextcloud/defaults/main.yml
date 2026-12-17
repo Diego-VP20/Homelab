@@ -1,0 +1,39 @@
+# Pinned release. The tarball's GPG signature (Nextcloud Security key
+# 2880 6A87 8AE4 23A2 8372 792E D758 99B9 A724 937A) was verified before pinning the sha256:
+#   curl -O https://download.nextcloud.com/server/releases/nextcloud-<ver>.tar.bz2{,.asc}
+#   curl https://nextcloud.com/nextcloud.asc | gpg --import && gpg --verify nextcloud-<ver>.tar.bz2.asc
+# Only used for a fresh install; a running instance upgrades itself (--tags upgrade).
+nextcloud_version: 35.0.4
+nextcloud_sha256: 512ba61a58aa033d42c1fe672637c26c3826b78684e18260f1447a55d3d1d5ec
+
+nextcloud_fqdn: nextcloud.{{ domain }}
+nextcloud_admin_user: ncadmin
+nextcloud_admin_password: "{{ lookup('env', 'NEXTCLOUD_ADMIN_PASSWORD') }}"
+nextcloud_db_password: "{{ lookup('env', 'NEXTCLOUD_DB_PASSWORD') }}"
+nextcloud_proxy: 10.10.10.1 # the only client allowed to set X-Forwarded-*
+
+# Sign-in through Keycloak (docs/sso.md). Client `nextcloud` in group_vars/all/sso.yml.
+# Members of AD group hl-admins become Nextcloud admins; ncadmin stays as the local break-glass admin.
+nextcloud_sso_discovery: https://sso.{{ domain }}/realms/corp/.well-known/openid-configuration
+nextcloud_sso_secret: "{{ lookup('env', 'SSO_CLIENT_NEXTCLOUD_SECRET') }}"
+nextcloud_sso_admin_group: hl-admins
+
+# Mail through the internal Postfix (docs/mail.md): 587, STARTTLS, AD account svc-nextcloud.
+nextcloud_smtp_user: svc-nextcloud
+nextcloud_smtp_password: "{{ lookup('env', 'NEXTCLOUD_SMTP_PASSWORD') }}"
+php_version: "8.4"
+
+# App settings: [app, key, value]. Federation and lookup server off (nothing leaves the
+# homelab), share links need a password and expire after 30 days by default.
+nextcloud_app_config:
+  - [core, shareapi_enforce_links_password, "yes"]
+  - [core, shareapi_default_expire_date, "yes"]
+  - [core, shareapi_expire_after_n_days, "30"]
+  - [files_sharing, outgoing_server2server_share_enabled, "no"]
+  - [files_sharing, incoming_server2server_share_enabled, "no"]
+  - [files_sharing, lookupServerEnabled, "no"]
+  - [files_sharing, lookupServerUploadEnabled, "no"]
+  - [core, backgroundjobs_mode, cron]
+
+nextcloud_apps_enabled: [twofactor_totp, user_oidc]
+nextcloud_apps_disabled: [firstrunwizard, federation, survey_client, support, recommendations]

@@ -157,15 +157,30 @@
 {{ rule(201, 'lan', 'pass', 'Servers: reverse proxy (http)', 'lan', '(self)', 'TCP', '80') }}
 {{ rule(202, 'lan', 'pass', 'Servers: reverse proxy (https)', 'lan', '(self)', 'TCP', '443') }}
 {{ rule(203, 'lan', 'pass', 'Servers: ping the firewall', 'lan', '(self)', 'ICMP') }}
+{% if 'mon' in homelab_hosts %}{# monitoring (docs/monitoring.md): mon pulls what can't push #}
+{{ rule(205, 'lan', 'pass', 'Servers: dashboard reads the Proxmox API (read-only token)', homelab_hosts.dash.ip, hostvars['pve'].ansible_host, 'TCP', '8006') }}
+{{ rule(207, 'lan', 'pass', 'Monitoring: mon scrapes node_exporter on the firewall', homelab_hosts.mon.ip, '(self)', 'TCP', '9100') }}
+{{ rule(208, 'lan', 'pass', 'Monitoring: mon reads the Proxmox API (read-only token)', homelab_hosts.mon.ip, hostvars['pve'].ansible_host, 'TCP', '8006') }}
+{{ rule(209, 'lan', 'pass', 'Monitoring: mon reads iLO over Redfish (read-only account)', homelab_hosts.mon.ip, opnsense_ilo_ip, 'TCP', '443') }}
+{% endif %}
 {{ rule(210, 'lan', 'block', 'Servers: nothing else on the firewall', 'any', '(self)', log=1) }}
 {{ rule(211, 'lan', 'block', 'Servers: never home LAN, lab or VPN', 'any', 'PRIVATE_NETS', log=1) }}
+{# Mail is internal only (docs/mail.md): no server may send SMTP to the internet. #}
+{{ rule(212, 'lan', 'block', 'Servers: no SMTP to the internet', 'any', 'any', 'TCP', '25', log=1) }}
+{{ rule(213, 'lan', 'block', 'Servers: no SMTPS to the internet', 'any', 'any', 'TCP', '465', log=1) }}
+{{ rule(214, 'lan', 'block', 'Servers: no mail submission to the internet', 'any', 'any', 'TCP', '587', log=1) }}
 {{ rule(220, 'lan', 'pass', 'Servers: internet', 'lan', 'any') }}
 {# Lab (isolated Windows VM): DNS and internet, nothing private, not even the proxy. #}
 {{ rule(300, 'opt1', 'pass', 'Lab: DNS on the firewall', 'opt1', '(self)', 'TCP/UDP', '53') }}
 {{ rule(301, 'opt1', 'block', 'Lab: nothing else on the firewall', 'any', '(self)', log=1) }}
 {{ rule(302, 'opt1', 'block', 'Lab: never home LAN, servers or VPN', 'any', 'PRIVATE_NETS', log=1) }}
 {{ rule(310, 'opt1', 'pass', 'Lab: internet', 'opt1', 'any') }}
-{# Admin WireGuard: servers, lab, and the firewall itself. #}
+{# Admin WireGuard: servers, lab, and the firewall itself. SSH into the servers net only
+   through the bastion (docs/bastion.md); without one, SSH stays open to every server. #}
+{% if homelab_hosts.bastion is defined %}
+{{ rule(398, 'opt2', 'pass', 'Admin VPN: SSH to the bastion', 'opt2', homelab_hosts.bastion.ip ~ '/32', 'TCP', '22') }}
+{{ rule(399, 'opt2', 'block', 'Admin VPN: SSH to servers only through the bastion', 'opt2', 'lan', 'TCP', '22', log=1) }}
+{% endif %}
 {{ rule(400, 'opt2', 'pass', 'Admin VPN: servers', 'opt2', 'lan') }}
 {{ rule(401, 'opt2', 'pass', 'Admin VPN: lab', 'opt2', 'opt1') }}
 {{ rule(402, 'opt2', 'pass', 'Admin VPN: SSH, DNS, web UI, proxy on the firewall', 'opt2', '(self)') }}
@@ -237,7 +252,56 @@
         </host>
 {% endfor %}
       </hosts>
+{# The rest of corp.dvpdev.me (AD's own records: _ldap._tcp, dc01's dynamic names, ...) comes
+   from AD DNS on dc01. The records above still win, so names resolve when dc01 is down.
+   OPNsense marks forwarded domains insecure (no DNSSEC) and private (rebind check). #}
+      <dots ansible="items">
+{% if 'dc01' in homelab_hosts %}
+        <dot uuid="{{ 'homelab-dns-forward-ad' | to_uuid }}">
+          <enabled>1</enabled>
+          <type>forward</type>
+          <domain>{{ domain }}</domain>
+          <server>{{ homelab_hosts.dc01.ip }}</server>
+          <port>53</port>
+          <description>AD DNS on dc01</description>
+        </dot>
+{% endif %}
+      </dots>
     </unboundplus>
+{% if 'mon' in homelab_hosts %}
+    <!-- Monitoring (docs/monitoring.md): metrics for Prometheus on the servers net only,
+         logs to Loki on mon as RFC 5424 over TCP. -->
+    <NodeExporter version="0.2.0">
+      <enabled ansible="replace">1</enabled>
+      <listenaddress ansible="replace">{{ opnsense.ip }}</listenaddress>
+      <listenport ansible="replace">9100</listenport>
+      <cpu ansible="replace">1</cpu>
+      <filesystem ansible="replace">1</filesystem>
+      <loadavg ansible="replace">1</loadavg>
+      <meminfo ansible="replace">1</meminfo>
+      <netdev ansible="replace">1</netdev>
+      <time ansible="replace">1</time>
+      <zfs ansible="replace">1</zfs>
+      <exec ansible="replace">0</exec>
+    </NodeExporter>
+    <Syslog version="1.0.3">
+      <destinations ansible="items">
+        <destination uuid="{{ 'homelab-syslog-mon' | to_uuid }}">
+          <enabled>1</enabled>
+          <transport>tcp4</transport>
+          <program/>
+          <level>info,notice,warn,err,crit,alert,emerg</level>
+          <facility/>
+          <hostname>{{ homelab_hosts.mon.ip }}</hostname>
+          <certificate/>
+          <port>1514</port>
+          <rfc5424>1</rfc5424>
+          <suppress>0</suppress>
+          <description>Loki on mon</description>
+        </destination>
+      </destinations>
+    </Syslog>
+{% endif %}
     <caddy version="1.4.1">
       <general>
         <enabled ansible="replace">1</enabled>

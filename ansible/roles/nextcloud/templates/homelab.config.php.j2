@@ -1,0 +1,32 @@
+<?php
+// Managed by Ansible (roles/nextcloud). Merged over config.php and takes precedence;
+// settings here can't be changed with occ or the web UI.
+$CONFIG = [
+  'trusted_domains' => ['{{ nextcloud_fqdn }}'],
+  'trusted_proxies' => ['{{ nextcloud_proxy }}'],
+  'forwarded_for_headers' => ['HTTP_X_FORWARDED_FOR'],
+  'overwriteprotocol' => 'https',
+  'overwritehost' => '{{ nextcloud_fqdn }}',
+  'overwrite.cli.url' => 'https://{{ nextcloud_fqdn }}',
+  'htaccess.RewriteBase' => '/',
+  'memcache.local' => '\OC\Memcache\APCu',
+  'default_phone_region' => 'CH',
+  'default_timezone' => '{{ timezone }}',
+  'maintenance_window_start' => 1,
+  'auth.bruteforce.protection.enabled' => true,
+  'simpleSignUpLink.shown' => false,
+  'updater.release.channel' => 'stable',
+  // Keycloak answers on the proxy's private address (192.168.0.4), which Nextcloud's HTTP
+  // client refuses by default. Federation and remote shares are off (defaults/main.yml).
+  'allow_local_remote_servers' => true,
+  'user_oidc' => ['use_pkce' => 'force'],
+  'mail_smtpmode' => 'smtp',
+  'mail_smtphost' => 'mail.{{ domain }}',
+  'mail_smtpport' => 587,
+  'mail_smtpsecure' => '', // STARTTLS (Postfix refuses AUTH without it); certificate verified
+  'mail_smtpauth' => true,
+  'mail_smtpname' => '{{ nextcloud_smtp_user }}',
+  'mail_smtppassword' => '{{ nextcloud_smtp_password }}',
+  'mail_from_address' => 'nextcloud',
+  'mail_domain' => '{{ domain }}',
+];

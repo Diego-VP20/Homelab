@@ -1,0 +1,79 @@
+/* Managed by Ansible (roles/dashboard). Dark glass theme on top of Homepage's slate palette. */
+:root {
+  --hl-accent: 56 189 248; /* sky-400 */
+  --hl-accent-2: 167 139 250; /* violet-400 */
+  --hl-card: 15 23 42; /* slate-900 */
+  --hl-border: 148 163 184; /* slate-400 */
+}
+
+body {
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", "Inter", Roboto, sans-serif;
+}
+
+/* #__next paints the theme colour over body, so the gradient goes on it. */
+#__next {
+  background:
+    radial-gradient(60rem 40rem at 10% -10%, rgb(var(--hl-accent) / 0.16), transparent 60%),
+    radial-gradient(50rem 35rem at 100% 0%, rgb(var(--hl-accent-2) / 0.14), transparent 60%),
+    radial-gradient(40rem 30rem at 50% 110%, rgb(16 185 129 / 0.08), transparent 60%),
+    rgb(2 6 23) !important;
+  background-attachment: fixed !important;
+}
+
+#information-widgets {
+  border-bottom: 1px solid rgb(var(--hl-border) / 0.12);
+  padding-bottom: 0.75rem;
+}
+
+.greeting, #information-widgets .text-xl {
+  letter-spacing: -0.02em;
+}
+
+/* Group headings: small caps label with the accent colour on the icon. */
+.service-group-name,
+.bookmark-group-name {
+  font-size: 0.8rem !important;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: rgb(var(--hl-border) / 0.9) !important;
+}
+.service-group-icon,
+.bookmark-group-icon {
+  color: rgb(var(--hl-accent));
+}
+
+/* Cards: frosted glass, thin border, lift on hover. */
+.service-card,
+#bookmark-item > a {
+  background: rgb(var(--hl-card) / 0.55) !important;
+  border: 1px solid rgb(var(--hl-border) / 0.12);
+  border-radius: 0.9rem !important;
+  box-shadow: 0 1px 0 rgb(255 255 255 / 0.04) inset, 0 8px 24px -12px rgb(0 0 0 / 0.6);
+  transition: transform 150ms ease, border-color 150ms ease, box-shadow 150ms ease;
+}
+.service-card:hover,
+#bookmark-item > a:hover {
+  transform: translateY(-2px);
+  border-color: rgb(var(--hl-accent) / 0.45);
+  box-shadow: 0 0 0 1px rgb(var(--hl-accent) / 0.15), 0 12px 32px -12px rgb(var(--hl-accent) / 0.35);
+}
+
+.service-name {
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.service-card .service-description,
+.bookmark-description {
+  color: rgb(var(--hl-border) / 0.75) !important;
+}
+
+/* Widget blocks inside cards (Proxmox stats, CPU/MEM). */
+.service-card .service-block {
+  background: rgb(255 255 255 / 0.04) !important;
+  border-radius: 0.6rem !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .service-card, #bookmark-item > a { transition: none; }
+  .service-card:hover, #bookmark-item > a:hover { transform: none; }
+}

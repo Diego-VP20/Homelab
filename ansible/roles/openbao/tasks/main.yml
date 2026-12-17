@@ -1,0 +1,77 @@
+# OpenBao: single node, raft storage, TLS, file audit, Shamir seal. See docs/gitlab.md#openbao.
+- name: OpenBao package (pinned, checksum verified)
+  ansible.builtin.get_url:
+    url: https://github.com/openbao/openbao/releases/download/v{{ openbao_version }}/openbao_{{ openbao_version }}_linux_amd64.deb
+    dest: /var/cache/openbao_{{ openbao_version }}_linux_amd64.deb
+    checksum: sha256:{{ openbao_deb_sha256 }}
+    mode: "0644"
+
+- name: OpenBao installed
+  ansible.builtin.apt:
+    deb: /var/cache/openbao_{{ openbao_version }}_linux_amd64.deb
+  notify: restart openbao
+
+# The package makes a cert without a name; ours carries the DNS name and IPs clients use.
+# ponytail: self-signed until step-ca is live, then ACME for bao.corp.dvpdev.me (docs/pki.md).
+- name: TLS certificate for {{ openbao_fqdn }}
+  ansible.builtin.command:
+    argv: [openssl, req, -x509, -newkey, ec, -pkeyopt, ec_paramgen_curve:prime256v1, -nodes, -days, "1095",
+           -subj, "/CN={{ openbao_fqdn }}",
+           -addext, "subjectAltName=DNS:{{ openbao_fqdn }},IP:{{ openbao_ip }},IP:127.0.0.1",
+           -keyout, "/opt/openbao/tls/{{ inventory_hostname }}.key", -out, "/opt/openbao/tls/{{ inventory_hostname }}.crt"]
+    creates: /opt/openbao/tls/{{ inventory_hostname }}.crt
+  notify: restart openbao
+
+- name: TLS files owned by openbao
+  ansible.builtin.file:
+    path: /opt/openbao/tls/{{ inventory_hostname }}.{{ item }}
+    owner: openbao
+    group: openbao
+    mode: "0600"
+  loop: [crt, key]
+
+- name: Audit log folder
+  ansible.builtin.file:
+    path: /var/log/openbao
+    state: directory
+    owner: openbao
+    group: openbao
+    mode: "0700"
+
+- name: Rotate the audit log daily, keep 14 days
+  ansible.builtin.copy:
+    dest: /etc/logrotate.d/openbao
+    content: |
+      /var/log/openbao/audit.log {
+        daily
+        rotate 14
+        compress
+        delaycompress
+        missingok
+        notifempty
+        postrotate
+          systemctl reload openbao
+        endscript
+      }
+    mode: "0644"
+
+- name: openbao.hcl
+  ansible.builtin.template:
+    src: openbao.hcl.j2
+    dest: /etc/openbao/openbao.hcl
+    owner: openbao
+    group: openbao
+    mode: "0640"
+  notify: restart openbao
+
+- name: OpenBao running
+  ansible.builtin.systemd_service:
+    name: openbao
+    enabled: true
+    state: started
+
+- name: Restart now if needed
+  ansible.builtin.meta: flush_handlers
+
+- name: Initialise, unseal and configure
+  ansible.builtin.include_tasks: unseal.yml

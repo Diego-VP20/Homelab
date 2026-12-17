@@ -12,5 +12,36 @@ all:
           ansible_host: 192.168.0.4
           ansible_user: root
           ansible_python_interpreter: /usr/local/bin/python3
-    debian: # cloud-init VMs (user admin, sudo); reached over the admin WireGuard on OPNsense
-      hosts: {}
+    debian: # cloud-init VMs (user admin, sudo); reached over the admin WireGuard on OPNsense,
+      # through the bastion (group_vars/debian.yml)
+      hosts:
+        ca:
+        keycloak:
+        mail:
+        mon:
+        cloud:
+        wiki:
+        dash:
+      children:
+        bastions:
+          hosts:
+            bastion:
+        k3s: # first host is the server (control plane), the rest are agents
+          hosts:
+            k3s01:
+            k3s02:
+        gitlab:
+          hosts:
+            git:
+        gitlab_runner:
+          hosts:
+            runner:
+        openbao:
+          hosts:
+            bao:
+    windows: # WinRM over HTTPS, reached over the admin WireGuard on OPNsense
+      hosts:
+        dc01:
+    monitoring:
+      hosts:
+        mon:

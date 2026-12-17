@@ -1,0 +1,46 @@
+# Managed by Ansible (monitoring)
+[Unit]
+Description={{ item.desc }}
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+DynamicUser=yes
+{% if item.state | default(false) %}
+StateDirectory={{ item.name }}
+{% endif %}
+{% if item.cred is defined %}
+# Secrets reach the service as a systemd credential (only it can read the copy).
+LoadCredential={{ item.cred | basename }}:{{ item.cred }}
+{% endif %}
+ExecStart={{ item.exec }}
+{% if item.reload | default(false) %}
+ExecReload=/bin/kill -HUP $MAINPID
+{% endif %}
+Restart=on-failure
+RestartSec=5
+
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged
+
+[Install]
+WantedBy=multi-user.target

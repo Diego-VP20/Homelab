@@ -1,0 +1,108 @@
+# Managed by Ansible (roles/k3s); k3s applies everything in server/manifests when it changes.
+# Network policies (CIS 5.3.2), service-account tokens (CIS 5.1.5) and D.'s admin binding.
+# kube-system: add-ons talk among themselves; DNS, Traefik and metrics-server take traffic.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: intra-namespace, namespace: kube-system}
+spec:
+  podSelector: {}
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: kube-system}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: allow-dns, namespace: kube-system}
+spec:
+  podSelector:
+    matchLabels: {k8s-app: kube-dns}
+  policyTypes: [Ingress]
+  ingress:
+    - ports:
+        - {port: 53, protocol: UDP}
+        - {port: 53, protocol: TCP}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: allow-metrics-server, namespace: kube-system}
+spec:
+  podSelector:
+    matchLabels: {k8s-app: metrics-server}
+  policyTypes: [Ingress]
+  ingress: [{}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: allow-traefik, namespace: kube-system}
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/name: traefik}
+  policyTypes: [Ingress]
+  ingress: [{}] # the node firewall only lets the reverse proxy (10.10.10.1) reach port 80
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: allow-svclb-traefik, namespace: kube-system}
+spec:
+  podSelector:
+    matchLabels: {svccontroller.k3s.cattle.io/svcname: traefik}
+  policyTypes: [Ingress]
+  ingress: [{}]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: homelab-admin-{{ k3s_admin_user }}}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: cluster-admin}
+subjects:
+  - {apiGroup: rbac.authorization.k8s.io, kind: User, name: {{ k3s_admin_user }}}
+{% for ns in k3s_namespaces %}
+{% if ns not in ['default', 'kube-public', 'kube-node-lease'] %}
+---
+apiVersion: v1
+kind: Namespace
+metadata: {name: {{ ns }}}
+{% endif %}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: default, namespace: {{ ns }}}
+automountServiceAccountToken: false
+---
+# Ingress: same namespace and Traefik only. Egress: DNS, same namespace, the internet and
+# the reverse proxy (OPNsense WAN, for the corp.dvpdev.me services); never the home LAN or
+# the servers net directly, so a broken playground app can't reach core services.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: baseline, namespace: {{ ns }}}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector: {}
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: kube-system}
+          podSelector:
+            matchLabels: {app.kubernetes.io/name: traefik}
+  egress:
+    - to:
+        - podSelector: {}
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: kube-system}
+          podSelector:
+            matchLabels: {k8s-app: kube-dns}
+      ports:
+        - {port: 53, protocol: UDP}
+        - {port: 53, protocol: TCP}
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, 169.254.0.0/16]
+    - to:
+        - ipBlock: {cidr: {{ homelab_hosts.opnsense.wan_ip }}/32}
+      ports:
+        - {port: 80, protocol: TCP}
+        - {port: 443, protocol: TCP}
+{% endfor %}
