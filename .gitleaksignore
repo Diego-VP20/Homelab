@@ -1,0 +1,2 @@
+# Microsoft's public generic Windows 11 Pro install key (lab_win11_setup_key), not a secret.
+a703386a823d97ea9fa4a43ad54fcfb5a967ddd2:ansible/roles/lab_win11/defaults/main.yml:generic-api-key:13

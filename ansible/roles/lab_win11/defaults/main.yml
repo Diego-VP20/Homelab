@@ -10,7 +10,7 @@ lab_win11_iso_sha256: bd4307df32bc8af33b39ccecb1174aeb345386630f89a2b86c7a4e36b5
 # generic key, then D.'s Enterprise key upgrades the edition (firstlogon.ps1). With a real
 # Enterprise ISO use "Windows 11 Enterprise" and its public KMS key NPPR9-FWDCX-D2C8J-H872K-2YT43.
 lab_win11_image: Windows 11 Pro # /IMAGE/NAME inside install.wim
-lab_win11_setup_key: VK7JG-NPHTM-C97JM-9MPGT-3V66T
+lab_win11_setup_key: VK7JG-NPHTM-C97JM-9MPGT-3V66T # Microsoft-published generic key, not a secret gitleaks:allow
 # D.'s own key: a local file, never in the repo (moves between machines with homelab-usb.sh).
 lab_win11_key_file: "{{ lookup('env', 'HOME') }}/homelab/.secrets/win11-enterprise.key"
 
