@@ -10,3 +10,11 @@ homelab_sso_clients:
     name: Grafana
     redirect_uris: [https://grafana.corp.dvpdev.me/login/generic_oauth]
     post_logout_redirect_uris: [https://grafana.corp.dvpdev.me/login]
+  - id: nextcloud
+    name: Nextcloud
+    redirect_uris: [https://nextcloud.corp.dvpdev.me/apps/user_oidc/code]
+    post_logout_redirect_uris: [https://nextcloud.corp.dvpdev.me/]
+  - id: bookstack
+    name: BookStack
+    redirect_uris: [https://bookstack.corp.dvpdev.me/oidc/callback]
+    post_logout_redirect_uris: [https://bookstack.corp.dvpdev.me/]
