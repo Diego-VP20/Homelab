@@ -9,7 +9,7 @@ roots are trusted by `ansible/roles/ca_trust`. Security findings: [security](sec
 | What | Value |
 | --- | --- |
 | ACME directory | `https://ca.corp.dvpdev.me/acme/acme/directory` (Ansible: `homelab_acme_directory`) |
-| Root CA | "dvpdev Homelab Root CA", in `homelab_ca_roots['homelab-root-ca']` (`group_vars/all/pki.yml`) |
+| Root CA | "dvpdev Homelab Root CA 2", in `homelab_ca_roots['homelab-root-ca']` (`group_vars/all/pki.yml`) |
 | Root on every Debian VM and the Proxmox host | `/usr/local/share/ca-certificates/homelab-root-ca.crt`, part of `/etc/ssl/certs/ca-certificates.crt` |
 | Allowed names | `<anything>.corp.dvpdev.me` and IPs in 10.10.10.0/24. No wildcards. |
 | Lifetime | 7 days. Clients must renew automatically (Caddy, certbot, lego and cert-manager do). |
@@ -62,7 +62,7 @@ spec:
 ## Trust chain
 
 ```
-dvpdev Homelab Root CA            RSA 4096, until 2036, OFFLINE: key only in secrets.sops.yaml (CA_ROOT_KEY)
+dvpdev Homelab Root CA 2          RSA 4096, until 2036, OFFLINE: key only in secrets.sops.yaml (CA_ROOT_KEY)
 └── dvpdev Homelab Intermediate CA   ECDSA P-256, 5 years, key only on the ca VM
     └── leaf certificates            7 days, ACME
 
@@ -90,7 +90,7 @@ there are two roots, both distributed:
 ## Trusting the root on your devices
 
 The PEM is in `ansible/group_vars/all/pki.yml`. Check the fingerprint before trusting it:
-SHA-256 `6A:DA:71:0E:5B:FC:C7:62:3C:2E:E6:5E:7B:BF:13:48:3A:89:34:E0:FD:D5:ED:56:AF:E6:A6:68:50:16:9A:09`.
+SHA-256 `C2:C3:6B:AB:7D:D1:43:47:18:5D:5C:D7:C4:E5:5D:DF:D3:E9:64:14:4B:62:E4:58:A9:12:3C:83:CC:97:F6:D7`.
 
 ```bash
 # Debian / WSL
@@ -120,12 +120,14 @@ Import-Certificate -FilePath homelab-root-ca.crt -CertStoreLocation Cert:\Curren
   `sops set`, replace the PEM in `pki.yml`, delete the intermediate on the VM, `make deploy`,
   and re-trust it on your devices.
 
-Root creation (done once on 2026-12-16; the key goes straight into SOPS and is never written
-elsewhere unencrypted except a temporary file that is shredded):
+Root creation (the key goes straight into SOPS and is never written elsewhere unencrypted
+except a temporary file that is shredded). The first root was replaced on 2026-12-16, the
+day it was made, because its key had been printed into session logs. Never print decrypted
+secrets (`sops -d`, `env`) in a shared session:
 
 ```bash
 openssl req -x509 -new -newkey rsa:4096 -nodes -keyout key -out root.crt -sha256 -days 3650 \
-  -subj "/O=dvpdev/CN=dvpdev Homelab Root CA" \
+  -subj "/O=dvpdev/CN=dvpdev Homelab Root CA 2" \
   -addext "basicConstraints=critical,CA:TRUE,pathlen:1" \
   -addext "keyUsage=critical,keyCertSign,cRLSign" -addext "subjectKeyIdentifier=hash" \
   -addext "nameConstraints=critical,permitted;DNS:corp.dvpdev.me,permitted;IP:10.10.10.0/255.255.255.0,permitted;IP:192.168.0.0/255.255.255.0"

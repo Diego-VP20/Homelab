@@ -1,0 +1,114 @@
+# Findings D1-D12 in docs/security.md#dc01.
+- name: DC registry hardening (LDAP signing + channel binding, NTLMv2 only, certificate mapping)
+  ansible.windows.win_regedit:
+    path: "{{ item.path }}"
+    name: "{{ item.name }}"
+    data: "{{ item.data }}"
+    type: dword
+  loop:
+    - { path: HKLM:\SYSTEM\CurrentControlSet\Services\NTDS\Parameters, name: LDAPServerIntegrity, data: 2 }
+    - { path: HKLM:\SYSTEM\CurrentControlSet\Services\NTDS\Parameters, name: LdapEnforceChannelBinding, data: 2 }
+    - { path: HKLM:\SYSTEM\CurrentControlSet\Control\Lsa, name: LmCompatibilityLevel, data: 5 }
+    - { path: HKLM:\SYSTEM\CurrentControlSet\Control\Lsa, name: RestrictAnonymous, data: 1 }
+    - { path: HKLM:\SYSTEM\CurrentControlSet\Services\Kdc, name: StrongCertificateBindingEnforcement, data: 2 }
+    - { path: HKLM:\SYSTEM\CurrentControlSet\Services\LanmanServer\Parameters, name: RequireSecuritySignature, data: 1 }
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: NetBIOS over TCP/IP off
+  ansible.windows.win_powershell:
+    script: |
+      $Ansible.Changed = $false
+      Get-CimInstance Win32_NetworkAdapterConfiguration -Filter 'IPEnabled=true' |
+        Where-Object TcpipNetbiosOptions -ne 2 | ForEach-Object {
+          Invoke-CimMethod -InputObject $_ -MethodName SetTcpipNetbios -Arguments @{ TcpipNetbiosOptions = [uint32]2 } | Out-Null
+          $Ansible.Changed = $true
+        }
+
+# Domain-wide settings, so future members get them too.
+- name: Domain policy (password length, lockout, no self-service computer joins)
+  ansible.windows.win_powershell:
+    script: |
+      $Ansible.Changed = $false
+      $p = Get-ADDefaultDomainPasswordPolicy
+      if ($p.MinPasswordLength -lt 14 -or $p.LockoutThreshold -ne 10) {
+        Set-ADDefaultDomainPasswordPolicy -Identity (Get-ADDomain) -MinPasswordLength 14 -ComplexityEnabled $true `
+          -LockoutThreshold 10 -LockoutDuration 00:15:00 -LockoutObservationWindow 00:15:00 -MaxPasswordAge 0
+        $Ansible.Changed = $true
+      }
+      # Any user may join 10 computers by default (RBCD and relay attacks).
+      $d = Get-ADDomain
+      if ((Get-ADObject $d.DistinguishedName -Properties ms-DS-MachineAccountQuota).'ms-DS-MachineAccountQuota' -ne 0) {
+        Set-ADDomain $d -Replace @{ 'ms-DS-MachineAccountQuota' = 0 }
+        $Ansible.Changed = $true
+      }
+
+- name: Group Policy management tools (GroupPolicy module)
+  ansible.windows.win_feature:
+    name: GPMC
+
+# The Default Domain Controllers Policy ships "LDAP server signing: None", which would reset
+# LDAPServerIntegrity on every policy refresh. Require signing there instead.
+- name: Default Domain Controllers Policy requires LDAP signing
+  ansible.windows.win_powershell:
+    script: |
+      $Ansible.Changed = $false
+      $id = '6AC1786C-016F-11D2-945F-00C04FB984F9'
+      $dir = "C:\Windows\SYSVOL\domain\Policies\{$id}"
+      $inf = "$dir\MACHINE\Microsoft\Windows NT\SecEdit\GptTmpl.inf"
+      $text = Get-Content $inf -Raw -Encoding Unicode
+      $want = 'MACHINE\System\CurrentControlSet\Services\NTDS\Parameters\LDAPServerIntegrity=4,2'
+      if ($text -notmatch [regex]::Escape($want)) {
+        $text = $text -replace 'MACHINE\\System\\CurrentControlSet\\Services\\NTDS\\Parameters\\LDAPServerIntegrity=4,\d', $want
+        Set-Content $inf $text -Encoding Unicode -NoNewline
+        # Bump the computer version so DCs apply it.
+        $gpo = Get-ADObject "CN={$id},CN=Policies,CN=System,$((Get-ADDomain).DistinguishedName)" -Properties versionNumber
+        $ver = $gpo.versionNumber + 1
+        Set-ADObject $gpo -Replace @{ versionNumber = $ver }
+        (Get-Content "$dir\GPT.INI") -replace 'Version=\d+', "Version=$ver" | Set-Content "$dir\GPT.INI"
+        gpupdate /target:computer /force | Out-Null
+        $Ansible.Changed = $true
+      }
+
+# One GPO linked to the domain root: applies to dc01 and every future member.
+- name: GPO "Homelab Baseline" (AES-only Kerberos, NTLMv2 only, no LLMNR, cert autoenrollment, Windows LAPS)
+  ansible.windows.win_powershell:
+    script: |
+      $Ansible.Changed = $false
+      $name = 'Homelab Baseline'
+      $gpo = Get-GPO -Name $name -ErrorAction SilentlyContinue
+      if (-not $gpo) { $gpo = New-GPO -Name $name; $Ansible.Changed = $true }
+      $domain = (Get-ADDomain).DistinguishedName
+      if (-not ((Get-GPInheritance $domain).GpoLinks | Where-Object DisplayName -eq $name)) {
+        New-GPLink -Name $name -Target $domain -LinkEnabled Yes | Out-Null; $Ansible.Changed = $true
+      }
+      $values = @(
+        # AES128 + AES256 + future types; no RC4/DES.
+        @('HKLM\Software\Microsoft\Windows\CurrentVersion\Policies\System\Kerberos\Parameters', 'SupportedEncryptionTypes', 2147483672),
+        @('HKLM\System\CurrentControlSet\Control\Lsa', 'LmCompatibilityLevel', 5),
+        @('HKLM\Software\Policies\Microsoft\Windows NT\DNSClient', 'EnableMulticast', 0),
+        @('HKLM\Software\Policies\Microsoft\Cryptography\AutoEnrollment', 'AEPolicy', 7),
+        # Windows LAPS: local admin passwords of members, rotated and stored encrypted in AD.
+        @('HKLM\Software\Microsoft\Windows\CurrentVersion\Policies\LAPS', 'BackupDirectory', 2),
+        @('HKLM\Software\Microsoft\Windows\CurrentVersion\Policies\LAPS', 'ADPasswordEncryptionEnabled', 1),
+        @('HKLM\Software\Microsoft\Windows\CurrentVersion\Policies\LAPS', 'PasswordLength', 20),
+        @('HKLM\Software\Microsoft\Windows\CurrentVersion\Policies\LAPS', 'PasswordComplexity', 4)
+      )
+      foreach ($v in $values) {
+        $cur = Get-GPRegistryValue -Name $name -Key $v[0] -ValueName $v[1] -ErrorAction SilentlyContinue
+        # DWORDs come back signed (2147483672 reads as a negative int): compare unsigned.
+        if (-not $cur -or ([int64]$cur.Value -band 4294967295) -ne [int64]$v[2]) {
+          Set-GPRegistryValue -Name $name -Key $v[0] -ValueName $v[1] -Type DWord -Value ([uint32]$v[2]) | Out-Null
+          $Ansible.Changed = $true
+        }
+      }
+
+- name: Windows LAPS schema
+  ansible.windows.win_powershell:
+    script: |
+      $Ansible.Changed = $false
+      $schema = (Get-ADRootDSE).schemaNamingContext
+      if (-not (Get-ADObject -SearchBase $schema -Filter "lDAPDisplayName -eq 'msLAPS-Password'")) {
+        Update-LapsADSchema -Confirm:$false
+        $Ansible.Changed = $true
+      }

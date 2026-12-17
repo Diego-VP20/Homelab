@@ -1,0 +1,46 @@
+{# Managed by Ansible (roles/sso). Master realm = Keycloak administration only, reachable over the admin VPN. #}
+{
+  "realm": "master",
+  {% include '_mfa_flow.json.j2' %}
+
+  "clients": [
+    {
+      "clientId": "iac",
+      "name": "Ansible (keycloak-config-cli)",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": {{ lookup('env', 'SSO_IAC_CLIENT_SECRET') | to_json }},
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "redirectUris": [],
+      "webOrigins": [],
+      "fullScopeAllowed": false,
+      "attributes": {"client.use.lightweight.access.token.enabled": "true"},
+      "defaultClientScopes": ["kc-admin-api", "service_account", "roles", "basic", "acr"],
+      "optionalClientScopes": []
+    }
+  ],
+  "scopeMappings": [
+    {"client": "iac", "roles": ["admin"]}
+  ],
+  "users": [
+    {
+      "username": "service-account-iac",
+      "enabled": true,
+      "serviceAccountClientId": "iac",
+      "realmRoles": ["admin"]
+    },
+    {
+      "username": {{ sso_admin_user | to_json }},
+      "enabled": true,
+      "realmRoles": ["admin"],
+      "credentials": [
+        {"type": "password", "userLabel": "initial", "temporary": false, "value": {{ lookup('env', 'SSO_ADMIN_PASSWORD') | to_json }}}
+      ]
+    }
+  ]
+}

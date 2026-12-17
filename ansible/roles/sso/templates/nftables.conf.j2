@@ -1,0 +1,18 @@
+#!/usr/sbin/nft -f
+# Managed by Ansible (roles/sso). Everything else inbound is dropped.
+flush ruleset
+
+table inet filter {
+	chain input {
+		type filter hook input priority filter; policy drop;
+		ct state established,related accept
+		ct state invalid drop
+		iif lo accept
+		ip protocol icmp accept
+		tcp dport 22 ip saddr { {{ sso_ssh_sources | join(', ') }} } accept
+		tcp dport 8080 ip saddr {{ sso_proxy_ip }} accept
+	}
+	chain forward {
+		type filter hook forward priority filter; policy drop;
+	}
+}

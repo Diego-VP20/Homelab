@@ -16,8 +16,12 @@ all:
       # through the bastion (group_vars/debian.yml)
       hosts:
         ca:
+        keycloak:
         mail:
       children:
         bastions:
           hosts:
             bastion:
+    windows: # WinRM over HTTPS, reached over the admin WireGuard on OPNsense
+      hosts:
+        dc01:

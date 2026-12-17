@@ -73,6 +73,9 @@ Then the normal run updates to the latest patch and installs the Caddy plugin.
    ```
 2. Run the firewall play. It adds a Caddy site (`/usr/local/etc/caddy/caddy.d/homelab.conf`)
    and a DNS record `git.corp.dvpdev.me → 192.168.0.4` in Unbound.
+   Optional `public_paths: [/app/*, ...]`: only those paths answer from home and servers,
+   everything else (admin UIs, APIs) only from the admin VPN (404 otherwise). Don't name a
+   route like a machine in `hosts.yml`: both get a DNS record.
 3. Nothing to open on OPNsense: the firewall may always reach the servers net. If the
    service runs its own host firewall, allow its port from 10.10.10.1.
 
@@ -94,8 +97,9 @@ Notes for services:
 - Home devices: send only `corp.dvpdev.me` to 192.168.0.4 (split DNS), e.g. on Linux
   `resolvectl dns <if> 192.168.0.4 && resolvectl domain <if> ~corp.dvpdev.me`; on Windows
   `Add-DnsClientNrptRule -Namespace ".corp.dvpdev.me" -NameServers 192.168.0.4`.
-- When dc01 exists, the DC thread adds an Unbound domain override `corp.dvpdev.me → 10.10.10.10`
-  and moves these records into AD DNS (names still pointing at the proxy).
+- Once dc01 exists, Unbound forwards the rest of `corp.dvpdev.me` (AD's SRV records, dynamic
+  names) to 10.10.10.10. Its own records above still win, so names resolve when dc01 is down;
+  AD DNS gets the same records from the same YAML ([dc01](dc01.md#dns)).
 
 ## Admin VPN (WireGuard)
 

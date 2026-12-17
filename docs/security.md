@@ -91,6 +91,67 @@ SSH path into the servers net. Checked on 2026-12-16 against Debian 13 (OpenSSH 
 | B12 | TOTP replay inside its 30 s window. | A code seen over the shoulder works once more. | Accepted: `DISALLOW_REUSE` makes PAM rewrite the file (breaks IaC idempotency); the attacker would also need the SSH key and the VPN. | `tasks/main.yml` |
 | B13 | `admin` has passwordless sudo on the bastion (cloud-init). | Bastion compromise via admin = root there. | Accepted: same key + TOTP as the jump itself; root there gives no keys for the servers (nothing stored on the bastion). | accepted |
 
+## dc01
+
+Scope: the domain controller dc01 (AD DS, AD DNS, AD CS enterprise root CA) on Windows Server
+2025 Core ([design](dc01.md)). Checked on 2026-12-16 against Server 2025 build 26100 and the
+AD CS research up to Certighost (2026).
+
+| # | Finding | Risk | Fix | Where |
+| --- | --- | --- | --- | --- |
+| D1 | Install media is months behind; 2026 brought critical AD CS bugs (Certighost CVE-2026-54121: any user can impersonate a DC; CVE-2026-62818 RCE) and Server 2025 DC bugs (wrong firewall profile after reboot, restart loops). | Known holes on day one. | Windows Update (security, critical, rollups) runs before promotion and before the CA is installed, and on every deploy (`--tags upgrade`). | `tasks/main.yml` |
+| D2 | Install media integrity. | Tampered ISO. | Evaluation and VirtIO ISOs pinned by SHA-256 (taken once over HTTPS; neither is published signed). | `hosts.yml` → `windows_isos` |
+| D3 | Answer file holds the Administrator password in plain text. | Password left on the host. | The answer-file CD lives only for the first boot; Ansible ejects and deletes it once WinRM answers. | `tasks/bootstrap.yml` |
+| D4 | Management plane. Server Core still offers WinRM over HTTP (5985) to every network. | Credential theft, lateral movement. | WinRM over HTTPS only, Basic auth and unencrypted traffic off, 5986 allowed from the admin VPN only. RDP stays off. | `templates/bootstrap.ps1.j2` |
+| D5 | LDAP simple binds and NTLM relay to LDAP. | Cleartext passwords, relay to the DC. | LDAP signing required (`LDAPServerIntegrity=2`), channel binding always (`LdapEnforceChannelBinding=2`). Services bind over LDAPS. | `tasks/hardening.yml` |
+| D6 | NTLMv1/LM and RC4/DES Kerberos. | Crackable hashes, Kerberoasting with RC4. | NTLMv2 only (`LmCompatibilityLevel=5`), Kerberos AES only, domain-wide by GPO "Homelab Baseline". | `tasks/hardening.yml` |
+| D7 | Any user may join 10 computers (`ms-DS-MachineAccountQuota`). | RBCD / relay attacks. | Quota 0. | `tasks/hardening.yml` |
+| D8 | Print spooler on a DC; NetBIOS and LLMNR. | Coercion (PrinterBug), name-poisoning. | Server 2025 Core ships without the spooler. NetBIOS over TCP/IP off, LLMNR off by GPO. SMB signing required (2025 default, enforced). | `tasks/hardening.yml` |
+| D9 | Default password policy (7 chars, no lockout). | Password guessing. | 14 chars min, complexity, lockout after 10 tries for 15 min, no forced expiry (NIST). | `tasks/hardening.yml` |
+| D10 | No backups (by decision). | A deleted user or OU is gone for good. | AD recycle bin on. Everything in OU=Homelab is rebuilt from code; passwords live in SOPS. | `tasks/domain.yml` |
+| D11 | Ansible doesn't verify the WinRM certificate (it connects by IP; the certificate names the host). | MITM on the path. | Accepted: the path is WireGuard to OPNsense, then the internal bridge. WinRM uses the CA-issued certificate after setup. | `group_vars/windows.yml` |
+| D12 | Service accounts used for LDAP lookups. | A leaked bind password = interactive logon. | Plain users in `hl-svc-accounts`, denied interactive, RDP, batch and service logon on the DC; passwords in SOPS. D.'s admin account is separate from his daily one and in Protected Users. | `tasks/accounts.yml` |
+| D13 | Local admin passwords of future members. | One password everywhere. | Windows LAPS schema and GPO (encrypted in AD, 20 chars). | `tasks/hardening.yml`, `tasks/accounts.yml` |
+| D14 | DNS: open zone transfers, recursion to the internet without DNSSEC. | Domain map leaks, spoofed answers. | Zone transfers off, secure dynamic updates only, forwarding only to Unbound on OPNsense (DNSSEC), no root hints. | `tasks/dns.yml` |
+| D15 | Server 2025 DCs as schema master corrupt the schema when an app extends it (Exchange case). | Broken replication. | Not hit: no schema extensions except Windows LAPS (Microsoft's own). Re-check before extending the schema. | note |
+| A1 | Default templates published (User, WebServer, SubCA, EFS, ...). ESC1/ESC15/ESC17: templates with requester-supplied subject + server/client auth. | Certificates for any name, incl. a DC or admin. | Only `KerberosAuthentication` (DC) and `Machine` (members) are published, both take the subject from AD. | `tasks/adcs.yml` |
+| A2 | `EDITF_ATTRIBUTESUBJECTALTNAME2` (ESC6). | Any request may add a SAN. | Flag forced off. | `tasks/adcs.yml` |
+| A3 | Unencrypted RPC enrollment (ESC11), web enrollment (ESC8). | NTLM relay to the CA. | `IF_ENFORCEENCRYPTICERTREQUEST` on; no Web Enrollment, CES, CEP or NDES installed. | `tasks/adcs.yml` |
+| A4 | Weak certificate mapping (ESC9/ESC10/ESC16). | Impersonation through altered UPNs. | `StrongCertificateBindingEnforcement=2` on the KDC. | `tasks/hardening.yml` |
+| A5 | CA on the DC itself. | CA key and DC fall together. | Accepted: both are tier 0 and on the same host anyway; one VM keeps the lab lean. | accepted |
+| A6 | CA key in software (no HSM). | Key theft with admin on dc01. | Accepted; RSA 4096, SHA-256, 10 years. The root is not name-constrained (unlike step-ca's), so a compromised dc01 could issue certificates any machine trusting it accepts for any name: trust it only on homelab machines, and treat dc01 as tier 0. | accepted |
+| A7 | Linux services trust a second CA (step-ca). | Mixed trust. | Separate on purpose: step-ca is name-constrained and can't sign an AD CS sub-CA. Its root is published to AD for Windows members; the AD root is committed for Linux. | `tasks/adcs.yml` |
+| A8 | Evaluation licence. | The server shuts down hourly after 180 days unless rearmed. | Ansible tries D.'s key before promotion; otherwise rearm (`slmgr /rearm`, 5×). See [dc01](dc01.md#licence). | `tasks/main.yml` |
+
+Manual for D.: put a strong password into `DC01_D_ADMIN_PASSWORD`/`DC01_D_PASSWORD` if you prefer your own (`sops set`), and keep the Administrator and DSRM passwords in KeePassXC.
+
+## Keycloak (SSO)
+
+Scope: Keycloak on VM 112 and its exposure through the proxy ([design](sso.md)). Checked on
+2026-12-16 against Keycloak 26.8.3 (released 2026-12-15) and keycloak-config-cli 6.6.0.
+
+| # | Finding | Risk | Fix | Where |
+| --- | --- | --- | --- | --- |
+| K1 | Keycloak ships many security fixes per patch release: 26.8.1 to 26.8.3 alone fix about 55 CVEs, e.g. OTP enrolment bypass (CVE-2026-114438, CVE-2026-94218), stored XSS on the login page (CVE-2026-107889), unauthenticated SAML DoS (CVE-2026-107123, -107602, -110931), disk exhaustion via the theme cache (CVE-2026-110932). | Known holes stay open if the version drifts. | Pinned to 26.8.3, the latest. Upgrade procedure in [sso](sso.md#operations); check releases regularly. | `roles/sso/defaults/main.yml` |
+| K2 | Tarball and config tool come from the internet. | Tampered release. | Keycloak tarball's GPG signature checked against the release key (fingerprint listed on keycloak.org/keys), then pinned by SHA-256; config-cli jar pinned by SHA-256. | `defaults/main.yml` |
+| K3 | Many default-on features this lab doesn't use carry most of the recent CVEs: authorization services/UMA, fine-grained admin permissions, CIBA, device flow, token exchange, PAR, DPoP, organizations, SCIM, Kerberos (KDC spoofing CVE-2026-95503), impersonation, JWT authorization grant, federated client auth, workflows. | Attack surface for nothing. | Disabled with `features-disabled`. | `sso_features_disabled` |
+| K4 | Admin console, admin REST API, the `master` realm, SAML endpoints and dynamic client registration answer to anyone who reaches Keycloak. | Admin login guessing, unauthenticated SAML parser bugs, rogue client registration. | The proxy passes only the OIDC, login, account and static paths of realm `corp`; everything else answers 404 except from the admin VPN. | `proxy.yml` (`public_paths`), `opnsense/templates/homelab.conf.j2` |
+| K5 | A fresh install uses a temporary bootstrap admin. | A long-lived, forgotten super-admin credential. | The first run creates a permanent `iac` service account (secret in SOPS) and deletes `iac-bootstrap`. The human admin `d-admin` is separate. | `tasks/main.yml`, `realm-master.json.j2` |
+| K6 | No second factor by default. | A phished or guessed AD password opens every app. | Password **and** TOTP for every browser login, in both `master` and `corp` (stricter than admins only; relax per realm if ever needed). | `_mfa_flow.json.j2` |
+| K7 | Brute-force protection off by default. | Password guessing against AD through Keycloak. | On: lockout after 5 failures, 1 min growing to 15 min, temporary (no permanent lockout to abuse). Only `hl-users` members can log in at all. | `_mfa_flow.json.j2`, `realm-corp.json.j2` |
+| K8 | Forwarded headers trusted from anyone (spoofed client IP, host or scheme; cf. CVE-2026-96445). | Bypassed checks, poisoned links. | Fixed `hostname`, `proxy-headers=xforwarded` with `proxy-trusted-addresses=10.10.10.1`; nftables lets only the proxy reach port 8080. | `keycloak.conf.j2`, `nftables.conf.j2` |
+| K9 | Health and metrics endpoints leak internals. | Recon. | Management port 9000 bound to localhost, never proxied; Alloy scrapes it locally. | `keycloak.conf.j2` |
+| K10 | LDAP federation: plaintext binds, unverified certificates, write access, every domain account allowed. | Credentials sniffed, AD changed from Keycloak, too many accounts exposed. | LDAPS only, AD CS root in Keycloak's truststore with hostname verification; read-only bind account `svc-keycloak` (no logon rights on dc01); `READ_ONLY` mode, no Kerberos, no password writes; user filter: nested members of `hl-users`. | `realm-corp.json.j2` |
+| K11 | Weak client defaults: wildcard redirect URIs, implicit flow, password grant, public clients. | Token theft via open redirects, password phishing by apps. | Per client: exact redirect URIs, code flow with PKCE S256, confidential secret from SOPS, no implicit, no direct grants. | `realm-corp.json.j2`, [sso](sso.md#adding-an-app-oidc-client) |
+| K12 | Java service with write access to its own code. | A Keycloak RCE persists or plants code. | Dedicated `nologin` user; install tree owned by root, only `data/` writable; systemd sandbox (`ProtectSystem=strict`, no capabilities, `NoNewPrivileges` and more). | `keycloak.service.j2` |
+| K13 | Database credentials. | DB takeover. | PostgreSQL listens on localhost only; random password in SOPS, passed to psql as a variable, never on a command line. | `tasks/main.yml` |
+| K14 | Secrets on the VM (DB password, client secrets in the rendered realm files). | Readable by other local users. | `/etc/keycloak/keycloak.env` and realm files are root-only (0600). Keycloak keeps client secrets in its DB (accepted: local only). | `tasks/main.yml` |
+| K15 | Config drift from console edits. | Silent weakening (e.g. MFA turned off). | Realms are re-applied on every deploy (import cache off). | `tasks/main.yml` |
+| K16 | Audit trail. | No record of who logged in or changed what. | Login and admin events kept 7 days (admin event details off, they can contain secrets). | `_mfa_flow.json.j2` |
+| K17 | Runtime packages (Java, PostgreSQL, OS). | Unpatched runtime. | Debian packages with unattended security upgrades (`debian_base`). | `debian_base` |
+| K18 | No backups (by decision). | Losing the VM loses enrolled TOTP secrets and events. | Accepted: rebuild from code, users enrol TOTP again. Users and groups live in AD. | accepted |
+| K19 | `corp` realm reachable over plain HTTP. | Session cookies without `Secure`. | `sslRequired: all`; the proxy always terminates TLS. | `realm-corp.json.j2` |
+
 ## Mail
 
 Scope: Postfix + Dovecot on `mail` ([design](mail.md)), internal only. Checked on 2026-12-16

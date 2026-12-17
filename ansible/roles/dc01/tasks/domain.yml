@@ -1,0 +1,30 @@
+- name: New forest corp.dvpdev.me (functional level 2025)
+  microsoft.ad.domain:
+    dns_domain_name: "{{ domain }}"
+    domain_netbios_name: "{{ dc01_netbios }}"
+    safe_mode_password: "{{ dc01_dsrm_password }}"
+    domain_mode: Win2025
+    forest_mode: Win2025
+    install_dns: true
+    reboot: true
+
+# No backups (by decision): the recycle bin is the only undo for deleted AD objects.
+- name: AD recycle bin
+  ansible.windows.win_powershell:
+    script: |
+      $f = Get-ADOptionalFeature 'Recycle Bin Feature'
+      if ($f.EnabledScopes.Count -eq 0) {
+        Enable-ADOptionalFeature $f -Scope ForestOrConfigurationSet -Target (Get-ADForest).Name -Confirm:$false
+        $Ansible.Changed = $true
+      } else { $Ansible.Changed = $false }
+
+# Forest time source: external NTP on the PDC emulator; members follow the domain hierarchy.
+- name: Time from pool.ntp.org
+  ansible.windows.win_powershell:
+    script: |
+      $peers = '{{ dc01_ntp }}'
+      if ((Get-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Services\W32Time\Parameters).NtpServer -ne $peers) {
+        w32tm /config /manualpeerlist:"$peers" /syncfromflags:manual /reliable:yes /update | Out-Null
+        Restart-Service w32time
+        $Ansible.Changed = $true
+      } else { $Ansible.Changed = $false }

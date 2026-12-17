@@ -22,6 +22,18 @@
   hosts: ca
   roles: [ca]
 
+- name: dc01 (AD DS, DNS, AD CS)
+  hosts: dc01
+  gather_facts: false
+  module_defaults:
+    ansible.windows.win_powershell:
+      error_action: stop # any PowerShell error fails the task
+  roles: [dc01]
+
+- name: Keycloak (SSO, docs/sso.md)
+  hosts: keycloak
+  roles: [sso]
+
 - name: Mail (Postfix + Dovecot, internal only)
   hosts: mail
   roles: [mail]

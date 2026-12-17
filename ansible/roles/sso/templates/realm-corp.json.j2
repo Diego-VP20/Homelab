@@ -1,0 +1,117 @@
+{# Managed by Ansible (roles/sso). Realm for the homelab apps: users and groups come from AD (read-only). #}
+{
+  "realm": "corp",
+  "enabled": true,
+  "displayName": "Homelab",
+  "sslRequired": "all",
+  "registrationAllowed": false,
+  "resetPasswordAllowed": false,
+  "rememberMe": false,
+  "editUsernameAllowed": false,
+  "loginWithEmailAllowed": false,
+  {% include '_mfa_flow.json.j2' %}
+
+  "clientScopes": [
+    {
+      "name": "groups",
+      "description": "AD groups (hl-*) as a flat list in the groups claim",
+      "protocol": "openid-connect",
+      "attributes": {"include.in.token.scope": "true", "display.on.consent.screen": "false"},
+      "protocolMappers": [
+        {
+          "name": "groups",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-group-membership-mapper",
+          "config": {"full.path": "false", "claim.name": "groups", "id.token.claim": "true", "access.token.claim": "true", "userinfo.token.claim": "true", "introspection.token.claim": "true"}
+        }
+      ]
+    }
+  ],
+  "clients": [
+{% for c in homelab_sso_clients %}
+    {
+      "clientId": {{ c.id | to_json }},
+      "name": {{ c.name | default(c.id) | to_json }},
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": {{ lookup('env', 'SSO_CLIENT_' ~ (c.id | upper | replace('-', '_')) ~ '_SECRET') | to_json }},
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "frontchannelLogout": true,
+      "redirectUris": {{ c.redirect_uris | to_json }},
+      "webOrigins": [],
+      "attributes": {
+        "pkce.code.challenge.method": {{ ('' if c.pkce | default(true) is false else 'S256') | to_json }},
+        "post.logout.redirect.uris": {{ c.post_logout_redirect_uris | default([]) | join('##') | to_json }}
+      },
+      "defaultClientScopes": ["basic", "profile", "email", "roles", "web-origins", "acr", "groups"],
+      "optionalClientScopes": []
+    }{{ ',' if not loop.last }}
+{% endfor %}
+  ]{% if sso_ldap_enabled %},
+  "components": {
+    "org.keycloak.storage.UserStorageProvider": [
+      {
+        "name": "ad",
+        "providerId": "ldap",
+        "config": {
+          "enabled": ["true"],
+          "vendor": ["ad"],
+          "editMode": ["READ_ONLY"],
+          "importEnabled": ["true"],
+          "syncRegistrations": ["false"],
+          "connectionUrl": [{{ sso_ldap_url | to_json }}],
+          "startTls": ["false"],
+          "authType": ["simple"],
+          "bindDn": [{{ sso_ldap_bind_dn | to_json }}],
+          "bindCredential": [{{ lookup('env', 'SSO_LDAP_BIND_PASSWORD') | to_json }}],
+          "usersDn": [{{ sso_ldap_users_dn | to_json }}],
+          "searchScope": ["2"],
+          "usernameLDAPAttribute": ["sAMAccountName"],
+          "rdnLDAPAttribute": ["cn"],
+          "uuidLDAPAttribute": ["objectGUID"],
+          "userObjectClasses": ["person, organizationalPerson, user"],
+          "customUserSearchFilter": [{{ ('(memberOf:1.2.840.113556.1.4.1941:=' ~ sso_ldap_users_group_dn ~ ')') | to_json }}],
+          "pagination": ["true"],
+          "connectionPooling": ["true"],
+          "trustEmail": ["true"],
+          "allowKerberosAuthentication": ["false"],
+          "useKerberosForPasswordAuthentication": ["false"],
+          "validatePasswordPolicy": ["false"],
+          "fullSyncPeriod": ["-1"],
+          "changedSyncPeriod": ["-1"],
+          "cachePolicy": ["DEFAULT"]
+        },
+        "subComponents": {
+          "org.keycloak.storage.ldap.mappers.LDAPStorageMapper": [
+            {
+              "name": "groups",
+              "providerId": "group-ldap-mapper",
+              "config": {
+                "groups.dn": [{{ sso_ldap_groups_dn | to_json }}],
+                "groups.ldap.filter": ["(cn=hl-*)"],
+                "group.name.ldap.attribute": ["cn"],
+                "group.object.classes": ["group"],
+                "membership.ldap.attribute": ["member"],
+                "membership.attribute.type": ["DN"],
+                "membership.user.ldap.attribute": ["sAMAccountName"],
+                "memberof.ldap.attribute": ["memberOf"],
+                "user.roles.retrieve.strategy": ["LOAD_GROUPS_BY_MEMBER_ATTRIBUTE_RECURSIVELY"],
+                "mode": ["READ_ONLY"],
+                "preserve.group.inheritance": ["false"],
+                "ignore.missing.groups": ["true"],
+                "drop.non.existing.groups.during.sync": ["false"],
+                "groups.path": ["/"]
+              }
+            }
+          ]
+        }
+      }
+    ]
+  }{% endif %}
+
+}

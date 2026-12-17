@@ -1,0 +1,32 @@
+# dc01 first logon (roles/dc01): VirtIO drivers + guest agent, static IP, WinRM over HTTPS
+# for Ansible (admin VPN only). Everything else is Ansible's job. Log: C:\Windows\Temp\bootstrap.log
+$ErrorActionPreference = 'Stop'
+Start-Transcript -Path C:\Windows\Temp\bootstrap.log -Append
+
+# VirtIO drivers and the QEMU guest agent from the VirtIO CD.
+$virtio = (Get-Volume | Where-Object { $_.DriveLetter -and (Test-Path "$($_.DriveLetter):\virtio-win-gt-x64.msi") } | Select-Object -First 1).DriveLetter
+Start-Process msiexec.exe -Wait -ArgumentList "/i $($virtio):\virtio-win-gt-x64.msi /qn /norestart"
+Start-Process msiexec.exe -Wait -ArgumentList "/i $($virtio):\guest-agent\qemu-ga-x86_64.msi /qn /norestart"
+Set-Service QEMU-GA -StartupType Automatic
+Start-Service QEMU-GA
+
+# Static address on the servers net.
+$nic = Get-NetAdapter -Physical | Where-Object Status -eq 'Up' | Select-Object -First 1
+$nic | Remove-NetIPAddress -AddressFamily IPv4 -Confirm:$false -ErrorAction SilentlyContinue
+$nic | Remove-NetRoute -AddressFamily IPv4 -Confirm:$false -ErrorAction SilentlyContinue
+$nic | New-NetIPAddress -AddressFamily IPv4 -IPAddress {{ dc01.ip }} -PrefixLength {{ homelab_networks[dc01.net].cidr.split('/')[1] }} -DefaultGateway {{ homelab_networks[dc01.net].gateway }} | Out-Null
+$nic | Set-DnsClientServerAddress -ServerAddresses {{ homelab_networks[dc01.net].dns | join(',') }}
+
+# WinRM: HTTPS only, from the admin VPN only. The self-signed certificate is replaced by one
+# from the domain's CA once AD CS runs (roles/dc01/tasks/adcs.yml).
+$cert = New-SelfSignedCertificate -DnsName 'dc01.{{ domain }}', 'dc01' -CertStoreLocation Cert:\LocalMachine\My -KeyAlgorithm RSA -KeyLength 3072 -NotAfter (Get-Date).AddYears(1)
+Get-ChildItem WSMan:\localhost\Listener | Where-Object Keys -contains 'Transport=HTTP' | Remove-Item -Recurse
+New-Item -Path WSMan:\localhost\Listener -Transport HTTPS -Address * -CertificateThumbPrint $cert.Thumbprint -Force | Out-Null
+Set-Item WSMan:\localhost\Service\Auth\Basic $false
+Set-Item WSMan:\localhost\Service\AllowUnencrypted $false
+Get-NetFirewallRule -Group '@FirewallAPI.dll,-30267' -ErrorAction SilentlyContinue | Disable-NetFirewallRule # WinRM HTTP-In
+New-NetFirewallRule -Name 'Homelab-WinRM-HTTPS' -DisplayName 'WinRM over HTTPS (admin VPN)' -Direction Inbound -Protocol TCP -LocalPort 5986 -RemoteAddress {{ dc01_winrm_sources }} -Action Allow -Profile Any | Out-Null
+Restart-Service WinRM
+
+Stop-Transcript
+logoff # don't leave the automatic logon session open on the console
