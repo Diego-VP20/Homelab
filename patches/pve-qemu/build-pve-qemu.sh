@@ -20,6 +20,13 @@ echo "::group::apt sources + build deps"
 export DEBIAN_FRONTEND=noninteractive
 # Proxmox no-subscription + the devel source repo that carries pve-qemu source.
 install -d /etc/apt/keyrings
+# Bootstrap tools + the Proxmox signing key BEFORE adding the Proxmox repo.
+# (Adding the repo first and apt-get update-ing fails on the unsigned repo,
+#  because proxmox-archive-keyring only lives inside that same repo.)
+apt-get update
+apt-get install -y --no-install-recommends ca-certificates curl gnupg
+curl -fsSL https://enterprise.proxmox.com/debian/proxmox-release-trixie.gpg \
+    -o /usr/share/keyrings/proxmox-archive-keyring.gpg
 cat >/etc/apt/sources.list.d/proxmox.sources <<'EOF'
 Types: deb deb-src
 URIs: http://download.proxmox.com/debian/pve
@@ -29,9 +36,7 @@ Signed-By: /usr/share/keyrings/proxmox-archive-keyring.gpg
 EOF
 apt-get update
 apt-get install -y --no-install-recommends \
-    ca-certificates curl git build-essential devscripts equivs quilt \
-    dpkg-dev fakeroot proxmox-archive-keyring
-apt-get update
+    git build-essential devscripts equivs quilt dpkg-dev fakeroot
 echo "::endgroup::"
 
 echo "::group::fetch pve-qemu source $UPSTREAM"
