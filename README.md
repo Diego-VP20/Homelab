@@ -54,6 +54,7 @@ key, run `make deploy` (host), then `make apply` for each stack and `make deploy
 - [OPNsense](docs/opnsense.md): firewall, reverse proxy (how a service registers), DNS, admin VPN
 - [Single sign-on (Keycloak)](docs/sso.md): how an app adds OIDC login
 - [Mail](docs/mail.md): internal-only Postfix + Dovecot, how services send mail
+- [GitLab, runner and OpenBao](docs/gitlab.md)
 - [Current state](docs/STATE.md)
 - [Proxmox VE installation](docs/proxmox-install.md)
 

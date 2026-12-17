@@ -275,3 +275,34 @@ k3s v1.37.3+k3s1 (latest stable), the k3s CIS hardening guide and the k3s securi
 Not done, on purpose: `AlwaysPullImages` (CIS marks it permissive, it breaks pre-loaded
 images); image signature or policy admission (Kyverno) is a later step if apps go beyond
 tinkering.
+
+## GitLab, runner and OpenBao
+
+Scope: GitLab CE (`git`), its runner (`runner`) and OpenBao (`bao`) ([design](gitlab.md)).
+Checked on 2026-12-16 against GitLab CE 19.6.4, GitLab Runner 19.6.3 and OpenBao 2.7.3.
+
+| # | Finding | Risk | Fix | Where |
+| --- | --- | --- | --- | --- |
+| G1 | GitLab ships critical fixes almost every month (Dec 2026: CVE-2026-151084, ExifTool RCE via uploaded images, fixed in 19.6.4; 19.6.3 fixed 30 others incl. an auth bypass, CVE-2026-109113). | Known RCE/auth bypass on an outdated instance. | Installed 19.6.4. Package pinned to one minor; patch releases installed automatically by unattended-upgrades from packages.gitlab.com. | `roles/gitlab/tasks/repo.yml` |
+| G2 | Package repo trusted by an unpinned key (the install-script pattern). | Swapped key = malicious packages. | Repo key checked against its fingerprint on every run, used only for that repo (`Signed-By`). | `repo.yml` |
+| G3 | Defaults: open sign-up, public/internal projects allowed, admins without 2FA, password usable for Git over HTTPS. | Strangers register, code leaks, password guessing. | Enforced each deploy: sign-up off, private defaults, public visibility disabled, 2FA required for admins, admin mode (re-auth for admin actions), Git over HTTPS only with tokens. | `roles/gitlab/files/settings.rb` |
+| G4 | Webhooks/integrations can call internal addresses (SSRF). | GitLab used to reach other servers. | Local requests from webhooks, integrations and system hooks disallowed. | `settings.rb` |
+| G5 | Initial root password written to `/etc/gitlab/initial_root_password`. | Readable credential on disk. | Random password from SOPS, passed only as an environment variable on first install. | `roles/gitlab/tasks/main.yml` |
+| G6 | GitLab's nginx reachable by anything on the servers net; spoofed `X-Forwarded-For`. | Bypassing the proxy, forged client IPs in logs and rate limits. | Proxmox firewall: 80/5050 only from the proxy (10.10.10.1), SSH only from VPN/bastion. Real IP trusted only from 10.10.10.1. | `tofu/stacks/gitlab`, `gitlab.rb.j2` |
+| G7 | Telemetry (usage ping), Gravatar. | Data leaves the homelab. | Off. | `gitlab.rb.j2`, `settings.rb` |
+| G8 | CI jobs are arbitrary code; common runner setups run them as root (Docker socket, privileged DinD). | Job → root on the runner → everything it can reach. | Docker executor on **rootless Podman**; the runner service and jobs run as `gitlab-runner`; `privileged = false`, `no-new-privileges`; the runner is a VM (own kernel), not an LXC. | `roles/gitlab_runner` |
+| G9 | Runner can reach the whole servers net, Proxmox and the home LAN. | Lateral movement from a malicious job. | Proxmox firewall on the runner: egress only to DNS/proxy on the firewall, the monitoring VM and the internet; all private ranges dropped and logged; ingress SSH from VPN/bastion only. | `tofu/stacks/gitlab` |
+| G10 | Runner registration with long-lived tokens. | Leaked token registers rogue runners. | Authentication-token flow: a one-day root token limited to `create_runner` + `admin_mode` creates the runner and is revoked right away. Runner token only in `config.toml` (0600, owned by gitlab-runner). | `roles/gitlab_runner/tasks/register.yml` |
+| G11 | Runner and GitLab drift apart in version. | Incompatibilities. | Runner pinned to GitLab's minor (19.6), patches automatic. | `roles/gitlab_runner/defaults/main.yml` |
+| G12 | Images and volumes pile up. | Full disk stops CI. | Weekly `podman system prune` (older than 7 days). | `podman-prune.timer` |
+| B1 | OpenBao starts uninitialised; root token and unseal keys are shown once. | Lost keys = lost secrets; leaked keys = all secrets. | Initialised by Ansible: Shamir 3 shares / threshold 2, stored in SOPS (age) + KeePassXC; Ansible unseals after reboots. No auto-unseal: the static seal would put the key on the same disk. | `roles/openbao/tasks/unseal.yml`, [unsealing](gitlab.md#unsealing) |
+| B2 | Root token kept. | A leaked root token is full control. | Accepted until Keycloak runs: then OIDC admin login, root token revoked and regenerated only when needed. | follow-up |
+| B3 | No audit trail by default. | Secret reads go unnoticed. | File audit device declared in the config (API creation stays disabled), daily rotation, 14 days. | `openbao.hcl.j2` |
+| B4 | The package's TLS certificate has no DNS name; clients end up skipping verification. | MITM on the servers net. | Own certificate for `bao.corp.dvpdev.me` + IPs, TLS 1.2+. Moves to step-ca (ACME) once it is live. | `roles/openbao/tasks/main.yml` |
+| B5 | Secrets manager next to everything else on one L2 net. | Anything on the servers net probes the API. | Not behind the proxy (no home LAN access); Proxmox firewall: 8200 from servers + VPN, SSH from VPN/bastion; a VM, not an LXC. | `tofu/stacks/openbao` |
+| B6 | Release integrity. | Tampered package. | `.deb` sha256 pinned from `checksums.txt`, whose GPG signature was verified against the OpenBao release key. | `roles/openbao/defaults/main.yml` |
+| B7 | Recent advisories (2.5.x: audit header leak CVE-2026-46358, cross-namespace leases CVE-2026-45808, JWT XSS CVE-2026-33758). | Known holes. | 2.7.3 (latest) includes the fixes. Upgrade = version + sha256 change. | `roles/openbao/defaults/main.yml` |
+| X1 | A Proxmox VM firewall with `ipfilter` needs an `ipfilter-net0` IP set: Proxmox doesn't fill it from cloud-init for VMs, and the empty set blocks all IPv4. | Broken VM, or ipfilter turned off to "fix" it. | IP set with the VM's own address in each stack. | `tofu/stacks/gitlab`, `tofu/stacks/openbao` |
+
+Manual for **D.**: on the first GitLab login as root, set up 2FA (GitLab asks). Copy the
+OpenBao unseal keys and root token into KeePassXC, then delete `~/homelab/.secrets/openbao-init.json`.

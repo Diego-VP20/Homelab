@@ -1,0 +1,51 @@
+# packages.gitlab.com apt repo for one package, shared with roles/gitlab_runner:
+#   include_role: {name: gitlab, tasks_from: repo}  with  repo, package, version
+# The signing key is checked against its pinned fingerprint and the package is pinned to one
+# minor version, whose patch releases unattended-upgrades installs.
+- name: GnuPG (to check the repo key)
+  ansible.builtin.apt:
+    name: gnupg
+    update_cache: true
+
+- name: Repo signing key
+  ansible.builtin.get_url:
+    url: https://packages.gitlab.com/gpg.key
+    dest: /usr/share/keyrings/packages-gitlab.asc
+    mode: "0644"
+
+- name: Repo key has the pinned fingerprint
+  ansible.builtin.command: gpg --show-keys --with-colons /usr/share/keyrings/packages-gitlab.asc
+  register: key
+  changed_when: false
+  failed_when: "('fpr:::::::::' ~ gitlab_repo_key_fingerprint ~ ':') not in key.stdout"
+
+- name: "{{ package }} apt source"
+  ansible.builtin.copy:
+    dest: /etc/apt/sources.list.d/{{ package }}.sources
+    content: |
+      Types: deb
+      URIs: https://packages.gitlab.com/{{ repo }}/debian
+      Suites: {{ ansible_facts.distribution_release }}
+      Components: main
+      Signed-By: /usr/share/keyrings/packages-gitlab.asc
+    mode: "0644"
+
+- name: "{{ package }} pinned to {{ version }}"
+  ansible.builtin.copy:
+    dest: /etc/apt/preferences.d/{{ package }}
+    content: |
+      Package: {{ package }}*
+      Pin: version {{ version }}
+      Pin-Priority: 1000
+    mode: "0644"
+
+- name: Security patches from packages.gitlab.com install automatically
+  ansible.builtin.copy:
+    dest: /etc/apt/apt.conf.d/52homelab-packages-gitlab
+    content: |
+      Unattended-Upgrade::Origins-Pattern { "site=packages.gitlab.com"; };
+    mode: "0644"
+
+- name: Refresh apt
+  ansible.builtin.apt:
+    update_cache: true

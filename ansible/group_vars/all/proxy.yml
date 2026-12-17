@@ -23,3 +23,7 @@ homelab_proxy_routes:
     backend: http://10.10.10.41
   - name: home # Homepage dashboard (host dash, roles/dashboard)
     backend: http://10.10.10.14:3000
+  - name: gitlab # GitLab web (host of a different name, so the DNS records don't clash)
+    backend: http://10.10.10.30
+  - name: registry # GitLab container registry
+    backend: http://10.10.10.30:5050

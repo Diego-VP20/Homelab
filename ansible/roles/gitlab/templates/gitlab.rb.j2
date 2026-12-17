@@ -1,0 +1,74 @@
+# Managed by Ansible (roles/gitlab). Edits here are overwritten: change the template.
+# All settings: https://docs.gitlab.com/omnibus/settings/
+external_url '{{ gitlab_url }}'
+registry_external_url '{{ gitlab_registry_url }}'
+gitlab_rails['time_zone'] = '{{ timezone }}'
+
+## TLS ends at the reverse proxy on OPNsense; GitLab serves plain HTTP to it only
+## (Proxmox firewall: ports 80/5050 from {{ gitlab_proxy }}).
+letsencrypt['enable'] = false
+nginx['listen_port'] = 80
+nginx['listen_https'] = false
+nginx['proxy_set_headers'] = { 'X-Forwarded-Proto' => 'https', 'X-Forwarded-Ssl' => 'on' }
+nginx['real_ip_trusted_addresses'] = ['{{ gitlab_proxy }}']
+nginx['real_ip_header'] = 'X-Forwarded-For'
+registry_nginx['listen_port'] = 5050
+registry_nginx['listen_https'] = false
+registry_nginx['proxy_set_headers'] = { 'X-Forwarded-Proto' => 'https', 'X-Forwarded-Ssl' => 'on' }
+registry_nginx['real_ip_trusted_addresses'] = ['{{ gitlab_proxy }}']
+registry_nginx['real_ip_header'] = 'X-Forwarded-For'
+gitlab_rails['trusted_proxies'] = ['{{ gitlab_proxy }}']
+
+## Git over SSH goes straight to this VM (admin VPN), not through the proxy.
+gitlab_rails['gitlab_ssh_host'] = '{{ inventory_hostname }}.{{ domain }}'
+
+## Small instance: fewer workers, no bundled Prometheus stack (the mon VM monitors).
+puma['worker_processes'] = 2
+sidekiq['concurrency'] = 10
+prometheus_monitoring['enable'] = false
+
+## No phoning home.
+gitlab_rails['usage_ping_enabled'] = false
+
+## Mail
+gitlab_rails['gitlab_email_from'] = 'gitlab@{{ domain }}'
+{% if gitlab_smtp_host %}
+gitlab_rails['smtp_enable'] = true
+gitlab_rails['smtp_address'] = '{{ gitlab_smtp_host }}'
+gitlab_rails['smtp_port'] = {{ gitlab_smtp_port }}
+gitlab_rails['smtp_user_name'] = '{{ gitlab_smtp_user }}'
+gitlab_rails['smtp_password'] = '{{ lookup('env', 'GITLAB_SMTP_PASSWORD') }}'
+gitlab_rails['smtp_domain'] = '{{ domain }}'
+gitlab_rails['smtp_authentication'] = 'login'
+gitlab_rails['smtp_enable_starttls_auto'] = true
+gitlab_rails['smtp_openssl_verify_mode'] = 'peer'
+{% else %}
+gitlab_rails['gitlab_email_enabled'] = false
+{% endif %}
+{% if gitlab_sso %}
+
+## Keycloak (OIDC). GitLab CE can't map groups to admin rights: Keycloak decides who may sign
+## in (hl-users), admins are promoted in GitLab by hand.
+gitlab_rails['omniauth_enabled'] = true
+gitlab_rails['omniauth_allow_single_sign_on'] = ['openid_connect']
+gitlab_rails['omniauth_block_auto_created_users'] = false
+gitlab_rails['omniauth_providers'] = [{
+  name: 'openid_connect',
+  label: 'Keycloak',
+  args: {
+    name: 'openid_connect',
+    scope: ['openid', 'profile', 'email', 'groups'],
+    response_type: 'code',
+    issuer: '{{ gitlab_sso_issuer }}',
+    discovery: true,
+    client_auth_method: 'basic',
+    uid_field: 'preferred_username',
+    pkce: true,
+    client_options: {
+      identifier: 'gitlab',
+      secret: '{{ lookup('env', 'SSO_CLIENT_GITLAB_SECRET') }}',
+      redirect_uri: '{{ gitlab_url }}/users/auth/openid_connect/callback'
+    }
+  }
+}]
+{% endif %}

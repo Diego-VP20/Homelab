@@ -45,6 +45,10 @@ The target design is in [conventions](conventions.md). No secrets here.
 - VMs 150 `k3s01` (server, 10.10.10.50) and 151 `k3s02` (agent, 10.10.10.51), k3s v1.37.3+k3s1, both Ready. Proxmox VM firewall on. See [k3s](k3s.md).
 - D.'s kubeconfig in `~/homelab/.secrets/k3s/kubeconfig` (user `d`, valid to Dec 2027, renewed by deploy). No proxy routes for apps yet.
 
+## GitLab, runner and OpenBao (`tofu/stacks/gitlab`, `tofu/stacks/openbao`)
+
+- VMs 130 `git` (GitLab CE 19.6, https://gitlab.corp.dvpdev.me, registry `registry.corp.dvpdev.me`), 131 `runner` (GitLab Runner, rootless Podman), 132 `bao` (OpenBao 2.7; after a reboot `--limit openbao` unseals it). See [gitlab](gitlab.md).
+
 ## Domain `dvpdev.me`
 
 - Registered at Namecheap, DNS on Cloudflare. No records. The AD domain `corp.dvpdev.me` is internal only.

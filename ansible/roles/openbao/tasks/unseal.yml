@@ -1,0 +1,101 @@
+# First run: initialise and store the unseal keys and root token in secrets.sops.yaml.
+# Every run: unseal if sealed (after a reboot, `make deploy` or `--limit openbao` unseals).
+- name: OpenBao status
+  ansible.builtin.uri:
+    url: https://127.0.0.1:8200/v1/sys/health?sealedcode=200&uninitcode=200
+    ca_path: /opt/openbao/tls/{{ inventory_hostname }}.crt
+  register: health
+  retries: 10
+  delay: 3
+  until: health.status == 200
+
+- name: Initialise
+  when: not health.json.initialized
+  block:
+    - name: Initialise ({{ openbao_key_shares }} key shares, {{ openbao_key_threshold }} to unseal)
+      ansible.builtin.uri:
+        url: https://127.0.0.1:8200/v1/sys/init
+        ca_path: /opt/openbao/tls/{{ inventory_hostname }}.crt
+        method: PUT
+        body_format: json
+        body:
+          secret_shares: "{{ openbao_key_shares }}"
+          secret_threshold: "{{ openbao_key_threshold }}"
+      register: init
+      no_log: true
+
+    # Safety copy in case the SOPS step fails; delete it once the keys are in KeePassXC.
+    - name: Safety copy of the init output (~/homelab/.secrets/openbao-init.json)
+      ansible.builtin.copy:
+        dest: "{{ lookup('env', 'HOME') }}/homelab/.secrets/openbao-init.json"
+        content: "{{ init.json | to_nice_json }}"
+        mode: "0600"
+      delegate_to: localhost
+      become: false
+      no_log: true
+
+    - name: Unseal keys and root token into secrets.sops.yaml (commit it)
+      ansible.builtin.command:
+        argv: [sops, set, "{{ playbook_dir }}/../secrets.sops.yaml", '["{{ name }}"]', "{{ item | to_json }}"]
+      vars:
+        name: "{{ 'BAO_ROOT_TOKEN' if i == openbao_key_shares else 'BAO_UNSEAL_KEY_' ~ (i + 1) }}"
+      loop: "{{ init.json.keys_base64 + [init.json.root_token] }}"
+      loop_control:
+        index_var: i
+      delegate_to: localhost
+      become: false
+      no_log: true
+
+    - name: Use the new secrets for the rest of this run
+      ansible.builtin.set_fact:
+        bao_keys: "{{ init.json['keys_base64'] }}"
+        bao_token: "{{ init.json.root_token }}"
+      no_log: true
+
+- name: Secrets from secrets.sops.yaml
+  ansible.builtin.set_fact:
+    bao_keys: "{{ query('ansible.builtin.env', *(range(1, openbao_key_shares + 1) | map('string') | map('regex_replace', '^', 'BAO_UNSEAL_KEY_'))) | select | list }}"
+    bao_token: "{{ lookup('env', 'BAO_ROOT_TOKEN') }}"
+  when: health.json.initialized
+  no_log: true
+
+- name: Unseal
+  ansible.builtin.uri:
+    url: https://127.0.0.1:8200/v1/sys/unseal
+    ca_path: /opt/openbao/tls/{{ inventory_hostname }}.crt
+    method: PUT
+    body_format: json
+    body:
+      key: "{{ item }}"
+  loop: "{{ bao_keys[:openbao_key_threshold] }}"
+  when: not health.json.initialized or health.json.sealed
+  no_log: true
+
+- name: Mounted secrets engines
+  ansible.builtin.uri:
+    url: https://127.0.0.1:8200/v1/sys/mounts
+    ca_path: /opt/openbao/tls/{{ inventory_hostname }}.crt
+    headers:
+      X-Vault-Token: "{{ bao_token }}"
+  register: mounts
+  retries: 5
+  delay: 2
+  until: mounts.status == 200
+  no_log: true
+
+- name: KV v2 store at secret/
+  ansible.builtin.uri:
+    url: https://127.0.0.1:8200/v1/sys/mounts/secret
+    ca_path: /opt/openbao/tls/{{ inventory_hostname }}.crt
+    method: POST
+    headers:
+      X-Vault-Token: "{{ bao_token }}"
+    body_format: json
+    body:
+      type: kv
+      options:
+        version: "2"
+    status_code: 204
+  when: "'secret/' not in mounts.json.data"
+  changed_when: true
+  no_log: true

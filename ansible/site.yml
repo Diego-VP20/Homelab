@@ -67,3 +67,15 @@
 - name: k3s (Kubernetes playground)
   hosts: k3s
   roles: [k3s]
+
+- name: GitLab CE
+  hosts: gitlab
+  roles: [gitlab]
+
+- name: GitLab Runner (rootless Podman)
+  hosts: gitlab_runner
+  roles: [gitlab_runner]
+
+- name: OpenBao
+  hosts: openbao
+  roles: [openbao]
