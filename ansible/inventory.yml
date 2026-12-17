@@ -21,6 +21,7 @@ all:
         mon:
         cloud:
         wiki:
+        dash:
       children:
         bastions:
           hosts:
