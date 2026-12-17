@@ -124,3 +124,30 @@ AD CS research up to Certighost (2026).
 | A8 | Evaluation licence. | The server shuts down hourly after 180 days unless rearmed. | Ansible tries D.'s key before promotion; otherwise rearm (`slmgr /rearm`, 5×). See [dc01](dc01.md#licence). | `tasks/main.yml` |
 
 Manual for D.: put a strong password into `DC01_D_ADMIN_PASSWORD`/`DC01_D_PASSWORD` if you prefer your own (`sops set`), and keep the Administrator and DSRM passwords in KeePassXC.
+
+## Keycloak (SSO)
+
+Scope: Keycloak on VM 112 and its exposure through the proxy ([design](sso.md)). Checked on
+2026-12-16 against Keycloak 26.8.3 (released 2026-12-15) and keycloak-config-cli 6.6.0.
+
+| # | Finding | Risk | Fix | Where |
+| --- | --- | --- | --- | --- |
+| K1 | Keycloak ships many security fixes per patch release: 26.8.1 to 26.8.3 alone fix about 55 CVEs, e.g. OTP enrolment bypass (CVE-2026-114438, CVE-2026-94218), stored XSS on the login page (CVE-2026-107889), unauthenticated SAML DoS (CVE-2026-107123, -107602, -110931), disk exhaustion via the theme cache (CVE-2026-110932). | Known holes stay open if the version drifts. | Pinned to 26.8.3, the latest. Upgrade procedure in [sso](sso.md#operations); check releases regularly. | `roles/sso/defaults/main.yml` |
+| K2 | Tarball and config tool come from the internet. | Tampered release. | Keycloak tarball's GPG signature checked against the release key (fingerprint listed on keycloak.org/keys), then pinned by SHA-256; config-cli jar pinned by SHA-256. | `defaults/main.yml` |
+| K3 | Many default-on features this lab doesn't use carry most of the recent CVEs: authorization services/UMA, fine-grained admin permissions, CIBA, device flow, token exchange, PAR, DPoP, organizations, SCIM, Kerberos (KDC spoofing CVE-2026-95503), impersonation, JWT authorization grant, federated client auth, workflows. | Attack surface for nothing. | Disabled with `features-disabled`. | `sso_features_disabled` |
+| K4 | Admin console, admin REST API, the `master` realm, SAML endpoints and dynamic client registration answer to anyone who reaches Keycloak. | Admin login guessing, unauthenticated SAML parser bugs, rogue client registration. | The proxy passes only the OIDC, login, account and static paths of realm `corp`; everything else answers 404 except from the admin VPN. | `proxy.yml` (`public_paths`), `opnsense/templates/homelab.conf.j2` |
+| K5 | A fresh install uses a temporary bootstrap admin. | A long-lived, forgotten super-admin credential. | The first run creates a permanent `iac` service account (secret in SOPS) and deletes `iac-bootstrap`. The human admin `d-admin` is separate. | `tasks/main.yml`, `realm-master.json.j2` |
+| K6 | No second factor by default. | A phished or guessed AD password opens every app. | Password **and** TOTP for every browser login, in both `master` and `corp` (stricter than admins only; relax per realm if ever needed). | `_mfa_flow.json.j2` |
+| K7 | Brute-force protection off by default. | Password guessing against AD through Keycloak. | On: lockout after 5 failures, 1 min growing to 15 min, temporary (no permanent lockout to abuse). Only `hl-users` members can log in at all. | `_mfa_flow.json.j2`, `realm-corp.json.j2` |
+| K8 | Forwarded headers trusted from anyone (spoofed client IP, host or scheme; cf. CVE-2026-96445). | Bypassed checks, poisoned links. | Fixed `hostname`, `proxy-headers=xforwarded` with `proxy-trusted-addresses=10.10.10.1`; nftables lets only the proxy reach port 8080. | `keycloak.conf.j2`, `nftables.conf.j2` |
+| K9 | Health and metrics endpoints leak internals. | Recon. | Management port 9000 bound to localhost, never proxied; Alloy scrapes it locally. | `keycloak.conf.j2` |
+| K10 | LDAP federation: plaintext binds, unverified certificates, write access, every domain account allowed. | Credentials sniffed, AD changed from Keycloak, too many accounts exposed. | LDAPS only, AD CS root in Keycloak's truststore with hostname verification; read-only bind account `svc-keycloak` (no logon rights on dc01); `READ_ONLY` mode, no Kerberos, no password writes; user filter: nested members of `hl-users`. | `realm-corp.json.j2` |
+| K11 | Weak client defaults: wildcard redirect URIs, implicit flow, password grant, public clients. | Token theft via open redirects, password phishing by apps. | Per client: exact redirect URIs, code flow with PKCE S256, confidential secret from SOPS, no implicit, no direct grants. | `realm-corp.json.j2`, [sso](sso.md#adding-an-app-oidc-client) |
+| K12 | Java service with write access to its own code. | A Keycloak RCE persists or plants code. | Dedicated `nologin` user; install tree owned by root, only `data/` writable; systemd sandbox (`ProtectSystem=strict`, no capabilities, `NoNewPrivileges` and more). | `keycloak.service.j2` |
+| K13 | Database credentials. | DB takeover. | PostgreSQL listens on localhost only; random password in SOPS, passed to psql as a variable, never on a command line. | `tasks/main.yml` |
+| K14 | Secrets on the VM (DB password, client secrets in the rendered realm files). | Readable by other local users. | `/etc/keycloak/keycloak.env` and realm files are root-only (0600). Keycloak keeps client secrets in its DB (accepted: local only). | `tasks/main.yml` |
+| K15 | Config drift from console edits. | Silent weakening (e.g. MFA turned off). | Realms are re-applied on every deploy (import cache off). | `tasks/main.yml` |
+| K16 | Audit trail. | No record of who logged in or changed what. | Login and admin events kept 7 days (admin event details off, they can contain secrets). | `_mfa_flow.json.j2` |
+| K17 | Runtime packages (Java, PostgreSQL, OS). | Unpatched runtime. | Debian packages with unattended security upgrades (`debian_base`). | `debian_base` |
+| K18 | No backups (by decision). | Losing the VM loses enrolled TOTP secrets and events. | Accepted: rebuild from code, users enrol TOTP again. Users and groups live in AD. | accepted |
+| K19 | `corp` realm reachable over plain HTTP. | Session cookies without `Secure`. | `sslRequired: all`; the proxy always terminates TLS. | `realm-corp.json.j2` |
