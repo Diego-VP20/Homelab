@@ -46,7 +46,15 @@ if apt-get source "pve-qemu-kvm=$UPSTREAM"; then
     SRCDIR="$(find . -maxdepth 1 -type d -name 'pve-qemu*' | head -n1)"
 else
     echo "source $UPSTREAM not in archive; cloning git tag"
-    git clone https://git.proxmox.com/git/pve-qemu.git
+    # Diagnostic: surface WHY the clone fails (stderr is otherwise swallowed by the runner).
+    if ! git clone https://git.proxmox.com/git/pve-qemu.git 2> >(tee /tmp/clone.err >&2); then
+        echo "=== git clone FAILED, captured stderr: ==="
+        cat /tmp/clone.err 2>/dev/null || true
+        echo "=== connectivity probe (HTTPS to git.proxmox.com): ==="
+        curl -sS -o /dev/null -w 'http=%{http_code} time=%{time_total}s\n' --max-time 20 \
+            "https://git.proxmox.com/git/pve-qemu.git/info/refs?service=git-upload-pack" 2>&1 || echo "curl probe failed"
+        exit 3
+    fi
     SRCDIR="$WORK/pve-qemu"
     cd "$SRCDIR"
     # Proxmox's tag scheme isn't fixed, so find the tag that embeds this version
