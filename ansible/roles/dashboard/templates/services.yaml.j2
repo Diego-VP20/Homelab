@@ -8,11 +8,13 @@
 {% for r in routes | sort(attribute='name') %}
 {% set backend_ip = r.backend.split('://')[1].split(':')[0].split('/')[0] %}
 {% set host = ns.by_ip.get(backend_ip) %}
-    - {{ (r.title | default(r.name | capitalize)) | to_json }}:
-        href: {{ ('https://' ~ r.name ~ '.' ~ domain) | to_json }}
+{% set tile = dashboard_tiles.get(r.name, {}) %}
+{% set url = 'https://' ~ r.name ~ '.' ~ domain %}
+    - {{ (r.title | default(tile.title | default(r.name | capitalize))) | to_json }}:
+        href: {{ url | to_json }}
         description: {{ (r.description | default(host ~ ' · ' ~ homelab_hosts[host].service if host else r.backend)) | to_json }}
-        icon: {{ (r.icon | default(dashboard_icons.get(r.name, 'mdi-web'))) | to_json }}
-        siteMonitor: {{ r.backend | to_json }}
+        icon: {{ (r.icon | default(tile.icon | default('mdi-web'))) | to_json }}
+        siteMonitor: {{ (url ~ (r.monitor | default(tile.monitor | default('/')))) | to_json }}
 {% if host %}
         proxmoxNode: {{ dashboard_pve_node }}
         proxmoxVMID: {{ homelab_hosts[host].vmid }}
