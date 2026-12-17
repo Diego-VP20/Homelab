@@ -40,6 +40,11 @@ The target design is in [conventions](conventions.md). No secrets here.
 
 - VM 140 `cloud` (10.10.10.40): Nextcloud 35.0.4, https://nextcloud.corp.dvpdev.me. VM 141 `wiki` (10.10.10.41): BookStack v26.12.1, https://bookstack.corp.dvpdev.me. Local admins with TOTP; SSO and mail not wired yet. See [cloud-wiki](cloud-wiki.md).
 
+## k3s (`tofu/stacks/k3s`, `ansible/roles/k3s`)
+
+- VMs 150 `k3s01` (server, 10.10.10.50) and 151 `k3s02` (agent, 10.10.10.51), k3s v1.37.3+k3s1, both Ready. Proxmox VM firewall on. See [k3s](k3s.md).
+- D.'s kubeconfig in `~/homelab/.secrets/k3s/kubeconfig` (user `d`, valid to Dec 2027, renewed by deploy). No proxy routes for apps yet.
+
 ## Domain `dvpdev.me`
 
 - Registered at Namecheap, DNS on Cloudflare. No records. The AD domain `corp.dvpdev.me` is internal only.

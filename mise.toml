@@ -2,5 +2,6 @@
 [tools]
 age = "1.4.0"
 opentofu = "1.13.2"
+kubectl = "1.37"
 "pipx:ansible-core" = { version = "2.20", uvx_args = "--with pywinrm" } # pywinrm: WinRM for the Windows hosts
 sops = "3.13.3"

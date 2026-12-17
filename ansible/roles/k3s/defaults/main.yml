@@ -1,0 +1,19 @@
+# k3s release: https://github.com/k3s-io/k3s/releases (sha256 from its sha256sum-amd64.txt).
+# Upgrade: bump both, then `make deploy` (server first, then the agent restart in place).
+k3s_version: v1.37.3+k3s1
+k3s_sha256: 08ff1663d3e1aa392785c3d8928a33b296ccb6753037e00b490ce35a9810ec3c
+
+# First host of the k3s group runs the control plane; the others join as agents.
+k3s_server: "{{ groups['k3s'][0] }}"
+k3s_server_ip: "{{ homelab_hosts[k3s_server].ip }}"
+k3s_mode: "{{ 'server' if inventory_hostname == k3s_server else 'agent' }}"
+
+# Namespaces that get the baseline (docs/k3s.md#namespaces): ingress only from the same
+# namespace and Traefik, egress to DNS and the internet (not the home LAN or core services),
+# no service-account token by default. New namespace for an app: add it here and deploy.
+k3s_namespaces: [default, kube-public, kube-node-lease, apps]
+
+# D.'s kubeconfig and client key, on the machine that runs Ansible. Never committed; moved
+# between machines by the USB sync with the rest of ~/homelab.
+k3s_local_dir: "{{ lookup('env', 'HOME') }}/homelab/.secrets/k3s"
+k3s_admin_user: d
