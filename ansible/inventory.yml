@@ -17,6 +17,7 @@ all:
       hosts:
         ca:
         keycloak:
+        mail:
       children:
         bastions:
           hosts:

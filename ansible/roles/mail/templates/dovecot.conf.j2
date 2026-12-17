@@ -1,0 +1,76 @@
+# {{ ansible_managed }} (role mail). Dovecot 2.4: IMAPS for people, LMTP + SASL for Postfix,
+# users from AD over LDAPS. Debian's conf.d is not used. See docs/mail.md.
+dovecot_config_version = 2.4.1
+dovecot_storage_version = 2.4.1
+
+protocols = imap lmtp
+listen = *
+
+# TLS everywhere, no cleartext logins.
+ssl = required
+ssl_server_cert_file = {{ mail_tls_cert }}
+ssl_server_key_file = {{ mail_tls_key }}
+ssl_min_protocol = TLSv1.2
+auth_allow_cleartext = no
+
+# Logins: "d", "D" and "d@{{ domain }}" are the same user. auth_username_chars stays at its
+# default on purpose: an empty value re-opens LDAP filter injection (CVE-2026-27860).
+auth_mechanisms = plain login
+auth_username_format = %{user | username | lower}
+auth_failure_delay = 2secs
+
+# AD (dc01). Lookups with the read-only svc-mail account, passwords checked by binding as
+# the user, so AD enforces lockout, expiry and disabled accounts.
+ldap_uris = {{ mail_ldap_uri }}
+ldap_base = {{ mail_ldap_base }}
+ldap_auth_dn = {{ mail_ldap_bind_dn }}
+!include /etc/dovecot/ldap-secret.conf
+# dc01's certificate is checked by libldap against /etc/ldap/ldap.conf (TLS_CACERT = the AD
+# root only): Dovecot 2.4.1 doesn't pass ssl_client_ca_file on to LDAP connections.
+
+{% set filter = '(&(objectClass=user)(objectCategory=person)(sAMAccountName=%{user})(memberOf:1.2.840.113556.1.4.1941:=' ~ mail_ldap_group ~ ')(!(userAccountControl:1.2.840.113556.1.4.803:=2)))' %}
+passdb ldap {
+  bind = yes
+  filter = {{ filter }}
+}
+
+userdb ldap {
+  filter = {{ filter }}
+}
+
+# Every mailbox belongs to vmail; maildir under /var/vmail/<login>.
+mail_uid = vmail
+mail_gid = vmail
+mail_home = /var/vmail/%{user}
+mail_driver = maildir
+mail_path = ~/Maildir
+
+service imap-login {
+  inet_listener imap {
+    port = 0
+  }
+  inet_listener imaps {
+    port = 993
+    ssl = yes
+  }
+}
+
+service auth {
+  unix_listener /var/spool/postfix/private/auth {
+    mode = 0660
+    user = postfix
+    group = postfix
+  }
+}
+
+service lmtp {
+  unix_listener /var/spool/postfix/private/dovecot-lmtp {
+    mode = 0600
+    user = postfix
+    group = postfix
+  }
+}
+
+protocol lmtp {
+  postmaster_address = postmaster@{{ domain }}
+}

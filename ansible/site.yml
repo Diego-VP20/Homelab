@@ -33,3 +33,7 @@
 - name: Keycloak (SSO, docs/sso.md)
   hosts: keycloak
   roles: [sso]
+
+- name: Mail (Postfix + Dovecot, internal only)
+  hosts: mail
+  roles: [mail]
