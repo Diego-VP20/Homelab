@@ -88,6 +88,25 @@
         },
         "subComponents": {
           "org.keycloak.storage.ldap.mappers.LDAPStorageMapper": [
+{# keycloak-config-cli owns every mapper of this provider and deletes Keycloak's defaults, so all are listed. #}
+{% for m in [('username', 'username', 'sAMAccountName', 'false'), ('first name', 'firstName', 'givenName', 'true'), ('last name', 'lastName', 'sn', 'true'), ('email', 'email', 'mail', 'true')] %}
+            {
+              "name": {{ m[0] | to_json }},
+              "providerId": "user-attribute-ldap-mapper",
+              "config": {
+                "user.model.attribute": [{{ m[1] | to_json }}],
+                "ldap.attribute": [{{ m[2] | to_json }}],
+                "read.only": ["true"],
+                "always.read.value.from.ldap": [{{ m[3] | to_json }}],
+                "is.mandatory.in.ldap": [{{ ('true' if m[0] == 'username' else 'false') | to_json }}]
+              }
+            },
+{% endfor %}
+            {
+              "name": "MSAD account controls",
+              "providerId": "msad-user-account-control-mapper",
+              "config": {"always.read.enabled.value.from.ldap": ["true"], "ldap.password.policy.hints.enabled": ["false"]}
+            },
             {
               "name": "groups",
               "providerId": "group-ldap-mapper",
