@@ -38,7 +38,7 @@ The target design is in [conventions](conventions.md). No secrets here.
 
 ## Services
 
-- VM 140 `cloud` (10.10.10.40): Nextcloud 35.0.4, https://nextcloud.corp.dvpdev.me. VM 141 `wiki` (10.10.10.41): BookStack v26.12.1, https://bookstack.corp.dvpdev.me. Local admins with TOTP; SSO and mail not wired yet. See [cloud-wiki](cloud-wiki.md).
+- VM 140 `cloud` (10.10.10.40): Nextcloud 35.0.4, https://nextcloud.corp.dvpdev.me. VM 141 `wiki` (10.10.10.41): BookStack v26.12.1, https://bookstack.corp.dvpdev.me. Keycloak sign-in (AD groups hl-admins/hl-users) and mail via svc-nextcloud; local break-glass admins. See [cloud-wiki](cloud-wiki.md).
 
 ## k3s (`tofu/stacks/k3s`, `ansible/roles/k3s`)
 

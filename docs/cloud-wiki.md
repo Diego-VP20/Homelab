@@ -36,13 +36,31 @@ records, and the same name would get two A records.
   (10.10.10.1), SSH from the admin VPN and the bastion, ping; the VM can only send from its own
   IP and MAC.
 
-## First login
+## Sign-in
 
-1. Trust the proxy's CA on your device (see [opnsense](opnsense.md#reverse-proxy-how-a-service-registers)).
-2. Get the password: `mise exec -- sops -d --extract '["NEXTCLOUD_ADMIN_PASSWORD"]' secrets.sops.yaml`
-   (or `BOOKSTACK_ADMIN_PASSWORD`). Store it in KeePassXC.
-3. Both ask you to set up TOTP at first login (enforced for admins). Put the recovery codes in KeePassXC.
-4. Create your daily user; don't work as the admin.
+- **Everyday login: "Log in with Keycloak"** on both sites, with your AD account (password +
+  Keycloak TOTP). Only members of `hl-users` get in. Roles follow AD groups at every login:
+  - Nextcloud: groups `hl-*` are created and synced. Members of `hl-admins` are put into
+    Nextcloud's `admin` group by `/usr/local/sbin/nextcloud-sync-admins` (after every cron
+    run, every 5 minutes), and removed again when they leave `hl-admins`.
+  - BookStack: `hl-admins` → Admin role, `hl-users` → Editor role (`external_auth_id`).
+- Nextcloud doesn't ask for its own second factor on Keycloak logins (Keycloak already did).
+- **Break-glass** when Keycloak is down:
+  - Nextcloud: the local login form still works for `ncadmin` (SOPS `NEXTCLOUD_ADMIN_PASSWORD`,
+    Nextcloud TOTP enforced). Get the password with
+    `mise exec -- sops -d --extract '["NEXTCLOUD_ADMIN_PASSWORD"]' secrets.sops.yaml | wl-copy` (`| clip.exe` in WSL)
+    (straight to the clipboard, never onto the screen) and keep it in KeePassXC.
+  - BookStack allows only Keycloak logins. Run its play with `-e bookstack_auth_method=standard`
+    to switch back to local logins (`admin@corp.dvpdev.me`, SOPS `BOOKSTACK_ADMIN_PASSWORD`,
+    MFA enforced again), and run it without the flag to switch back.
+
+## Mail
+
+Both send through mail.corp.dvpdev.me:587 (STARTTLS, certificate checked against the
+homelab root) as AD account `svc-nextcloud` (SOPS `NEXTCLOUD_SMTP_PASSWORD`), From
+`nextcloud@corp.dvpdev.me` ("BookStack" as the display name for the wiki). Only
+corp.dvpdev.me mailboxes receive mail ([mail](mail.md)). Users need `mail` set in AD to get
+notifications.
 
 ## Updates
 
@@ -54,14 +72,3 @@ records, and the same name would get two A records.
 - BookStack: bump `bookstack_version`/`bookstack_sha256` in `roles/bookstack/defaults/main.yml`
   and run the play. The new release gets its own directory, migrates, then `/var/www/bookstack`
   switches to it. Watch https://www.bookstackapp.com/blog/ for security releases.
-
-## Still to do (once the other services run)
-
-- **SSO**: clients `nextcloud` and `bookstack` are registered in `group_vars/all/sso.yml`
-  (secrets `SSO_CLIENT_NEXTCLOUD_SECRET`, `SSO_CLIENT_BOOKSTACK_SECRET`). When Keycloak and
-  step-ca are live: install the step-ca root on both VMs (`ca_trust`), then Nextcloud
-  `user_oidc` and BookStack `AUTH_METHOD=oidc` (keep a local break-glass admin in Nextcloud;
-  BookStack then only allows OIDC logins, so only switch once Keycloak is solid).
-- **Mail**: mail.corp.dvpdev.me:587, STARTTLS, AUTH as `svc-nextcloud` (SOPS
-  `NEXTCLOUD_SMTP_PASSWORD`), From `nextcloud@corp.dvpdev.me`; BookStack uses the same account.
-  Needs the step-ca root on the VMs too.

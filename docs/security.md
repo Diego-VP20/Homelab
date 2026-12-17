@@ -224,6 +224,9 @@ Checked on 2026-12-16 against the Nextcloud and BookStack security advisories an
 | N11 | Nextcloud code is writable by www-data (needed by its updater and app store). | A web RCE can modify code. | Accepted (Nextcloud's supported model); integrity check flags changes. | accepted |
 | N12 | Server-side encryption off. | None extra here: the key would sit on the same VM. | Accepted. Disk only on the host; no external storage. | accepted |
 | N13 | ImageMagick (php-imagick) has a long CVE history. | RCE through crafted images. | Not installed; previews use GD. | `roles/nextcloud` |
+| N15 | Keycloak is reached through the proxy's private address; Nextcloud's HTTP client refuses private addresses (SSRF guard). | Turning the guard off lets a user make Nextcloud fetch internal URLs. | `allow_local_remote_servers` on, which is needed for OIDC. Mitigated: federation and remote shares off, the servers net can't reach the home LAN or lab (OPNsense), and the other services need logins. | `homelab.config.php.j2` |
+| N16 | SSO sign-in (user_oidc 8.13; 2026 advisories CVE-2026-45156/45284 fixed in it). | Account mix-up, admin by claim. | uid = `preferred_username`, no bearer-token login, PKCE forced, only `hl-*` groups imported, admin = `hl-admins` + local `ncadmin` (synced every 5 minutes, removals too). App auto-updates weekly. | `roles/nextcloud` |
+| N17 | SMTP password in `homelab.config.php`. | Readable by the web server user. | Needed by Nextcloud; file 0640 www-data, AD account only in `Mail Users` and can only reach corp.dvpdev.me mailboxes. | accepted |
 | N14 | Data shares the single SSD, no backups (foundation #11). | Disk loss = data loss. | Data on its own virtual disk (easy to copy/move), config.php with it. Keep anything important exported. | accepted |
 | W1 | BookStack 2026 advisories: MFA brute force (v26.03.5), role escalation through registration (v26.03.2), attachment permissions (v26.05.4), OIDC/LDAP empty-ID mix-up and SAML replay (v26.12.1). | Known holes. | v26.12.1 (released 2026-12-16); upgrade = bump version + sha256. | `bookstack/defaults` |
 | W2 | Fresh install has `admin@admin.com` / `password`. | Instant takeover. | First deploy turns it into `admin@corp.dvpdev.me` with a SOPS password (`create-admin --initial`); MFA enforced for the Admin role; registration off. | `roles/bookstack` |
@@ -232,7 +235,8 @@ Checked on 2026-12-16 against the Nextcloud and BookStack security advisories an
 | W5 | Code writable by the web server. | A web bug persists as a backdoor. | Code owned by the `bookstack` user; www-data writes only `storage/` (data disk) and `bootstrap/cache`. | `roles/bookstack` |
 | W6 | Proxy headers, cookies, SSRF, scripts in pages. | Spoofed IPs, cookie theft, server-side fetches, stored XSS. | `APP_PROXIES=10.10.10.1`, secure cookies, `ALLOW_UNTRUSTED_SERVER_FETCHING=false`, `ALLOW_CONTENT_SCRIPTS=false`, robots off. | `env.j2` |
 | W7 | Release has no signature; PHP dependencies come from composer. | Supply-chain tampering. | Tag archive sha256 pinned; dependencies pinned by `composer.lock`. | accepted |
-| W8 | AUTH_METHOD=oidc disables local logins in BookStack. | Keycloak outage locks everyone out of the wiki. | Switch only once Keycloak is solid (follow-up); until then local accounts + MFA. | [cloud-wiki](cloud-wiki.md) |
+| W8 | AUTH_METHOD=oidc disables local logins in BookStack. | Keycloak outage locks everyone out of the wiki. | OIDC since 2026-12-17 (Keycloak enforces TOTP, PKCE S256). Break-glass: `-e bookstack_auth_method=standard` switches back to the local admin with MFA. | `bookstack/defaults` |
+| W9 | Roles from SSO claims. | Anyone in AD becoming admin. | Only `hl-admins` maps to Admin, `hl-users` to Editor; roles removed when the group goes (`OIDC_REMOVE_FROM_GROUPS`). | `env.j2`, `roles/bookstack` |
 
 ## Dashboard
 
