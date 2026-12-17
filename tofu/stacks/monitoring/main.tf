@@ -48,7 +48,7 @@ resource "proxmox_virtual_environment_firewall_rules" "mon" {
     type    = "in"
     action  = "ACCEPT"
     proto   = "tcp"
-    dport   = "9090,3100"
+    dport   = "9091,3100"
     source  = local.servers
     comment = "Metrics and logs pushed by Alloy on every server"
   }
