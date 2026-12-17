@@ -29,6 +29,24 @@ Get-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -ErrorAction SilentlyContinue 
 Remove-Item -Force -ErrorAction SilentlyContinue C:\Windows\Panther\unattend.xml, C:\Windows\Panther\Unattend\unattend.xml
 Remove-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon' -Name DefaultPassword, AutoAdminLogon -ErrorAction SilentlyContinue
 
+# A desktop that never sleeps: the VM now has S3/S4 like a real PC, but a sleeping VM is
+# unreachable over RDP until someone wakes it on the Proxmox console.
+powercfg /change standby-timeout-ac 0
+powercfg /change hibernate-timeout-ac 0
+
+# Setup leaves "QEMU DVD-ROM" entries behind (the install CDs). Once the CDs are gone, a
+# startup task removes those ghost devices from the registry and then deletes itself.
+$cleanup = {
+  $qemu = Get-PnpDevice | Where-Object InstanceId -match 'CDROM&VEN_QEMU'
+  if (-not ($qemu | Where-Object Present)) {
+    $qemu | ForEach-Object { pnputil /remove-device $_.InstanceId | Out-Null }
+    Unregister-ScheduledTask RemoveGhostDevices -Confirm:$false
+  }
+}
+$enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($cleanup.ToString()))
+Register-ScheduledTask RemoveGhostDevices -Action (New-ScheduledTaskAction -Execute powershell.exe -Argument "-NoProfile -EncodedCommand $enc") `
+  -Trigger (New-ScheduledTaskTrigger -AtStartup) -User SYSTEM -RunLevel Highest -Force
+
 # One-shot startup task: activate (the key is already installed then), delete itself, power off.
 $finish = 'cscript //B C:\Windows\System32\slmgr.vbs /ato; schtasks /Delete /TN FinishSetup /F; shutdown /s /t 5'
 $action = New-ScheduledTaskAction -Execute powershell.exe -Argument "-NoProfile -Command `"Start-Sleep 60; $finish`""
