@@ -26,15 +26,19 @@ lab_win11_admin_from: 10.99.0.0/24
 # Marker that the unattended install is done; delete it (and the VM's disk) to reinstall.
 lab_win11_marker: /var/lib/homelab/lab-win11-{{ lab_win11.vmid }}.installed
 
+# Files the args load, generated/copied by tasks/main.yml.
+lab_win11_smbios_file: /var/lib/homelab/lab-win11-smbios.bin # chassis, caches, ports, slots, sensors
+lab_win11_ssdt_file: /var/lib/homelab/lab-win11-ssdt.aml # ACPI thermal zone
+
 # Root-only QEMU args: hide the hypervisor and present a Dell Precision 7920 Tower.
-# SMBIOS type 1 is set by tofu (smbios block); these add types 0, 2, 3, 4 and 17, the ACPI
-# OEM IDs, the SATA SSD's model/serial/firmware and a Dell subsystem ID on the NIC.
+# SMBIOS type 1 is set by tofu (smbios block); these add types 0, 2, 4 and 17 plus the file
+# above, the ACPI OEM IDs and thermal zone, the SATA SSD's model/serial/firmware, a Dell
+# subsystem ID on the NIC, and S3/S4 sleep states (Proxmox turns them off; real PCs have them).
 lab_win11_args: >-
   -cpu host,-hypervisor,kvm=off,-cet-ibt,-cet-ss
   -machine x-oem-id=DELL,x-oem-table-id=CBX3
   -smbios 'type=0,vendor=Dell Inc.,version={{ lab_win11.identity.bios_version }},date={{ lab_win11.identity.bios_date }},release={{ lab_win11.identity.bios_version.split('.')[:2] | join('.') }},uefi=on'
   -smbios 'type=2,manufacturer=Dell Inc.,product=060K5C,version=A06,serial={{ lab_win11.identity.board_serial }}'
-  -smbios 'type=3,manufacturer=Dell Inc.,serial={{ lab_win11.identity.service_tag }}'
   -smbios 'type=4,sock_pfx=CPU,manufacturer=Intel(R) Corporation,version=Intel(R) Xeon(R) Gold 6128 CPU @ 3.40GHz,max-speed=3700,current-speed=3400'
   -smbios 'type=17,loc_pfx=DIMM,bank=CPU1,manufacturer=Samsung,part={{ lab_win11.identity.dimm_part }},serial={{ lab_win11.identity.dimm_serial }},speed=2666'
   -set 'device.sata0.model={{ lab_win11.identity.disk_model }}'
@@ -42,3 +46,7 @@ lab_win11_args: >-
   -set device.sata0.ver={{ lab_win11.identity.disk_firmware }}
   -set device.net0.subsys_ven=0x1028
   -set device.net0.subsys=0x073a
+  -smbios file={{ lab_win11_smbios_file }}
+  -acpitable file={{ lab_win11_ssdt_file }}
+  -global ICH9-LPC.disable_s3=0
+  -global ICH9-LPC.disable_s4=0

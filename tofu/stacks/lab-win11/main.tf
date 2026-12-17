@@ -15,8 +15,8 @@ resource "proxmox_virtual_environment_vm" "lab_win11" {
   node_name     = var.proxmox_node
   tags          = ["lab", "lab-win11"]
   on_boot       = true
-  started       = false # Ansible installs Windows and starts it
-  machine       = "q35"
+  started       = false         # Ansible installs Windows and starts it
+  machine       = "pc-q35-11.1" # pinned like Proxmox does for Windows: a newer QEMU machine type looks like new hardware to Windows
   bios          = "ovmf"
   tablet_device = false # "QEMU USB Tablet" is a VM giveaway
   boot_order    = ["sata0"]
@@ -63,6 +63,7 @@ resource "proxmox_virtual_environment_vm" "lab_win11" {
     serial       = local.id.service_tag
     sku          = "073A"
     family       = "Precision"
+    version      = "Not Specified" # else QEMU puts its machine type ("pc-q35-11.1") here
     uuid         = local.id.uuid
   }
 

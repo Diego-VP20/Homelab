@@ -4,6 +4,26 @@
   register: cfg
   changed_when: false
 
+- name: Folder for the VM's firmware extras
+  ansible.builtin.file:
+    path: /var/lib/homelab
+    state: directory
+    mode: "0755"
+
+- name: Extra SMBIOS tables (chassis, caches, ports, slots, sensors)
+  ansible.builtin.script: >-
+    smbios_extra.py {{ lab_win11_smbios_file }} {{ lab_win11.identity.service_tag }} {{ lab_win11.memory_mb }}
+  register: smbios
+  changed_when: "'changed' in smbios.stdout"
+  notify: restart lab-win11
+
+- name: ACPI thermal zone (compiled from files/ssdt-thermal.asl)
+  ansible.builtin.copy:
+    src: ssdt-thermal.aml
+    dest: "{{ lab_win11_ssdt_file }}"
+    mode: "0644"
+  notify: restart lab-win11
+
 # Only root@pam may set args, so this is here and not in tofu. vmgenid off: its ACPI
 # device ("QEMUVGID") only exists in VMs.
 - name: Hide the hypervisor and set the hardware identity
