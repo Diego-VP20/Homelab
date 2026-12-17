@@ -66,7 +66,7 @@ else
 fi
 # Dry-run the patch against the submodule so we FAIL LOUDLY and early if it no longer applies.
 if [ -d qemu ]; then
-    ( cd qemu && git apply --check "../$PATCH" ) || {
+    ( cd qemu && git apply --check "$PATCH" ) || {
         echo "FATAL: homelab patch does not apply cleanly to qemu $UPSTREAM"; exit 4; }
 fi
 echo "::endgroup::"
