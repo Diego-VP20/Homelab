@@ -59,3 +59,7 @@
     - role: mariadb
       mariadb_databases: [{ name: bookstack, password: "{{ lookup('env', 'BOOKSTACK_DB_PASSWORD') }}" }]
     - bookstack
+
+- name: Homepage dashboard (docs/dashboard.md)
+  hosts: dash
+  roles: [dashboard]
