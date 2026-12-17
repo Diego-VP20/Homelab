@@ -16,7 +16,7 @@ How this repo is laid out and how a service adds its piece. Read this before bui
 | `tofu/stacks/_common/` | Provider, state encryption, variables. Symlinked into every stack. |
 | `tofu/modules/debian-vms/` | Builds all Debian VMs of one service from `hosts.yml`. |
 | `secrets.sops.yaml` | Repo secrets, encrypted with SOPS + age. |
-| `docs/` | This page, [security](security.md), [state](STATE.md), [install](proxmox-install.md), [opnsense](opnsense.md), [pki](pki.md), [bastion](bastion.md), [dc01](dc01.md), [sso](sso.md). |
+| `docs/` | This page, [security](security.md), [state](STATE.md), [install](proxmox-install.md), [opnsense](opnsense.md), [pki](pki.md), [bastion](bastion.md), [dc01](dc01.md), [sso](sso.md), [monitoring](monitoring.md). |
 
 Separate stacks mean separate state files, so threads working on different services never
 overwrite each other's state. Only one person or thread applies a given stack at a time.
@@ -147,6 +147,7 @@ The home router can't route to 10.10.10.0/24, so home devices only ever talk to 
 4. Add the host to the right group in `ansible/inventory.yml`, create `ansible/roles/<name>/`
    and add a play to `ansible/site.yml`.
 5. Put secrets in `secrets.sops.yaml` and proxy routes in `ansible/group_vars/all/proxy.yml`.
+   Metrics, dashboards and alerts: see [monitoring](monitoring.md#adding-your-service-convention).
 6. Run `make plan STACK=<name>`, `make apply STACK=<name>`, `make deploy`. Commit the changed
    `tofu/stacks/<name>/terraform.tfstate` and `.terraform.lock.hcl` in the same PR.
 7. Add a line to [STATE.md](STATE.md).
