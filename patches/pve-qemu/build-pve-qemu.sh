@@ -82,9 +82,20 @@ mk-build-deps -ir -t "apt-get -y --no-install-recommends" debian/control
 echo "::endgroup::"
 
 echo "::group::build"
-# No signing; binary packages only.
-dpkg-buildpackage -b -us -uc
+# Proxmox's Makefile copies qemu/ into pve-qemu-kvm-<upstream>/ and runs dpkg-buildpackage THERE
+# (running it in the repo root fails: debian/rules expects ./configure at the tree top).
+# So run the Makefile's prep target, then build in that tree ourselves — skipping the Makefile's
+# trailing `lintian` so a lint nit can't fail the job after a good .deb is already built.
+# </dev/null guards the prep's `git clean -xdfi` against hanging on a non-interactive runner.
+UPV="$(dpkg-parsechangelog -S Version | sed 's/-[^-]*$//')"   # upstream part, e.g. 11.1.3
+BD="pve-qemu-kvm-${UPV}"
+echo "build dir: $BD"
+make "$BD" </dev/null
+( cd "$BD" && dpkg-buildpackage -b -us -uc )
 echo "::endgroup::"
 
-cp "$WORK"/*.deb "$OUT"/ 2>/dev/null || cp "$(dirname "$SRCDIR")"/*.deb "$OUT"/
+shopt -s nullglob
+debs=( ./*.deb )
+[ "${#debs[@]}" -gt 0 ] || { echo "FATAL: no .deb produced"; find . -maxdepth 2 -name '*.deb'; exit 5; }
+cp "${debs[@]}" "$OUT"/
 echo "Built:"; ls -1 "$OUT"/*.deb
