@@ -242,6 +242,21 @@
         </host>
 {% endfor %}
       </hosts>
+{# The rest of corp.dvpdev.me (AD's own records: _ldap._tcp, dc01's dynamic names, ...) comes
+   from AD DNS on dc01. The records above still win, so names resolve when dc01 is down.
+   OPNsense marks forwarded domains insecure (no DNSSEC) and private (rebind check). #}
+      <dots ansible="items">
+{% if 'dc01' in homelab_hosts %}
+        <dot uuid="{{ 'homelab-dns-forward-ad' | to_uuid }}">
+          <enabled>1</enabled>
+          <type>forward</type>
+          <domain>{{ domain }}</domain>
+          <server>{{ homelab_hosts.dc01.ip }}</server>
+          <port>53</port>
+          <description>AD DNS on dc01</description>
+        </dot>
+{% endif %}
+      </dots>
     </unboundplus>
     <caddy version="1.4.1">
       <general>
