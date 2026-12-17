@@ -1,0 +1,2 @@
+# [{ name, password }]: one database per entry, user of the same name, localhost only.
+mariadb_databases: []

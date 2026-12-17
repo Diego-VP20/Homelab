@@ -1,0 +1,45 @@
+# The second disk from hosts.yml `data_disk_gb`: formatted once (never if it has a
+# filesystem), mounted at /srv. Service data lives there, the OS disk stays disposable.
+- name: Format the data disk if it is empty
+  ansible.builtin.shell: |
+    d=/dev/disk/by-id/scsi-0QEMU_QEMU_HARDDISK_drive-scsi1
+    test -b "$d"
+    blkid "$d" >/dev/null && exit 0
+    mkfs.ext4 -q -L data "$d" && echo changed
+  register: fmt
+  changed_when: "'changed' in fmt.stdout"
+
+- name: Mount it at /srv
+  ansible.builtin.lineinfile:
+    path: /etc/fstab
+    regexp: '^LABEL=data '
+    line: LABEL=data /srv ext4 defaults,nofail 0 2
+
+- name: Mounted now
+  ansible.builtin.shell: |
+    mountpoint -q /srv && exit 0
+    systemctl daemon-reload && mount /srv && echo changed
+  register: mnt
+  changed_when: "'changed' in mnt.stdout"
+
+- name: Drop-in directories
+  ansible.builtin.file:
+    path: /etc/systemd/system/{{ item }}.service.d
+    state: directory
+    mode: "0755"
+  loop: "{{ data_disk_units }}"
+
+- name: Services wait for /srv
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/{{ item }}.service.d/data-disk.conf
+    content: |
+      [Unit]
+      RequiresMountsFor=/srv
+    mode: "0644"
+  loop: "{{ data_disk_units }}"
+  register: dropins
+
+- name: Reload systemd
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+  when: dropins.changed

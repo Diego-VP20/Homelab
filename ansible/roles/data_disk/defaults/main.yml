@@ -1,0 +1,2 @@
+# Services that must not start without /srv (so they never write onto the OS disk instead).
+data_disk_units: []
