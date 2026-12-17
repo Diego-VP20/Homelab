@@ -52,6 +52,8 @@ gitlab_rails['gitlab_email_enabled'] = false
 gitlab_rails['omniauth_enabled'] = true
 gitlab_rails['omniauth_allow_single_sign_on'] = ['openid_connect']
 gitlab_rails['omniauth_block_auto_created_users'] = false
+# Keycloak already requires TOTP on every login; don't ask SSO users for a second GitLab 2FA.
+gitlab_rails['omniauth_allow_bypass_two_factor'] = ['openid_connect']
 gitlab_rails['omniauth_providers'] = [{
   name: 'openid_connect',
   label: 'Keycloak',
