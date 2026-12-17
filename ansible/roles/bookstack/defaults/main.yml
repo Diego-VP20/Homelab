@@ -11,3 +11,15 @@ bookstack_app_key: "{{ lookup('env', 'BOOKSTACK_APP_KEY') }}"
 bookstack_db_password: "{{ lookup('env', 'BOOKSTACK_DB_PASSWORD') }}"
 bookstack_proxy: 10.10.10.1
 php_version: "8.4"
+
+# Sign-in: `oidc` = Keycloak only (client `bookstack`, MFA by Keycloak; roles from AD groups:
+# hl-admins → Admin, hl-users → Editor). Break-glass if Keycloak is down: run the play with
+# -e bookstack_auth_method=standard and log in as the local admin (MFA enforced again).
+bookstack_auth_method: oidc
+bookstack_sso_issuer: https://sso.{{ domain }}/realms/corp
+bookstack_sso_secret: "{{ lookup('env', 'SSO_CLIENT_BOOKSTACK_SECRET') }}"
+bookstack_role_groups: { admin: hl-admins, editor: hl-users }
+
+# Mail through the internal Postfix (docs/mail.md), sharing Nextcloud's account.
+bookstack_smtp_user: svc-nextcloud
+bookstack_smtp_password: "{{ lookup('env', 'NEXTCLOUD_SMTP_PASSWORD') }}"

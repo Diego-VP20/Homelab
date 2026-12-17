@@ -125,8 +125,10 @@
   notify: reload apache
 
 # A fresh install ships admin@admin.com / password. `create-admin --initial` turns that
-# account into ours (password from SOPS). Admins must use MFA; registration stays off (default).
-- name: Own admin instead of the default one
+# account into ours (password from SOPS). Registration stays off (default).
+# Roles follow AD groups at OIDC login. MFA for admins is enforced here only for local logins;
+# with OIDC, Keycloak already asks for TOTP on every login.
+- name: Own admin, role mapping, MFA
   ansible.builtin.shell: |
     q() { mariadb -N bookstack -e "$1"; }
     if [ -n "$(q "select id from users where email='admin@admin.com'")" ]; then
@@ -134,8 +136,13 @@
         --email="$0" --name=Admin --password="$ADMIN_PASS"' '{{ bookstack_admin_email }}' >/dev/null
       echo changed
     fi
-    if [ "$(q "select mfa_enforced from roles where system_name='admin'")" != 1 ]; then
-      q "update roles set mfa_enforced=1 where system_name='admin'" && echo changed
+    {% for role, group in bookstack_role_groups.items() %}
+    [ "$(q "select external_auth_id from roles where system_name='{{ role }}' or (system_name='' and lower(display_name)='{{ role }}')")" = '{{ group }}' ] || {
+      q "update roles set external_auth_id='{{ group }}' where system_name='{{ role }}' or (system_name='' and lower(display_name)='{{ role }}')"; echo changed; }
+    {% endfor %}
+    mfa={{ '1' if bookstack_auth_method == 'standard' else '0' }}
+    if [ "$(q "select mfa_enforced from roles where system_name='admin'")" != "$mfa" ]; then
+      q "update roles set mfa_enforced=$mfa where system_name='admin'" && echo changed
     fi
   args:
     chdir: /var/www/bookstack
