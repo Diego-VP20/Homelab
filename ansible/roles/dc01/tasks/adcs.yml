@@ -1,0 +1,99 @@
+# Enterprise root CA for Windows/AD (step-ca on 10.10.10.11 handles Linux certificates).
+# Findings A1-A8 in docs/security.md#dc01. No web enrollment, no CES/CEP, no NDES (ESC8/ESC11).
+- name: AD CS role (CA only)
+  ansible.windows.win_feature:
+    name: ADCS-Cert-Authority
+    include_management_tools: true
+
+- name: Enterprise root CA (RSA 4096, SHA-256, 10 years)
+  ansible.windows.win_powershell:
+    script: |
+      $Ansible.Changed = $false
+      if (-not (Get-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Services\CertSvc\Configuration -Name Active -ErrorAction SilentlyContinue)) {
+        Install-AdcsCertificationAuthority -CAType EnterpriseRootCA -CACommonName '{{ dc01_ca_name }}' `
+          -CryptoProviderName 'RSA#Microsoft Software Key Storage Provider' -KeyLength 4096 -HashAlgorithmName SHA256 `
+          -ValidityPeriod Years -ValidityPeriodUnits 10 -Force | Out-Null
+        $Ansible.Changed = $true
+      }
+
+- name: CA flags (no requester-supplied SANs, encrypted RPC enrollment only)
+  ansible.windows.win_powershell:
+    script: |
+      $Ansible.Changed = $false
+      $ca = (Get-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Services\CertSvc\Configuration).Active
+      $base = "HKLM:\SYSTEM\CurrentControlSet\Services\CertSvc\Configuration\$ca"
+      $pol = "$base\PolicyModules\CertificateAuthority_MicrosoftDefault.Policy"
+      $edit = (Get-ItemProperty $pol).EditFlags
+      if ($edit -band 0x40000) { Set-ItemProperty $pol EditFlags ($edit -bxor 0x40000); $Ansible.Changed = $true } # EDITF_ATTRIBUTESUBJECTALTNAME2 (ESC6)
+      $if = (Get-ItemProperty $base).InterfaceFlags
+      if (-not ($if -band 0x200)) { Set-ItemProperty $base InterfaceFlags ($if -bor 0x200); $Ansible.Changed = $true } # IF_ENFORCEENCRYPTICERTREQUEST (ESC11)
+      if ($Ansible.Changed) { Restart-Service CertSvc }
+
+- name: Published templates (everything else unpublished)
+  ansible.windows.win_powershell:
+    script: |
+      $Ansible.Changed = $false
+      $want = @('{{ dc01_ca_templates | join("', '") }}')
+      $have = @(Get-CATemplate | ForEach-Object Name)
+      $have | Where-Object { $_ -notin $want } | ForEach-Object { Remove-CATemplate -Name $_ -Force; $Ansible.Changed = $true }
+      $want | Where-Object { $_ -notin $have } | ForEach-Object { Add-CATemplate -Name $_ -Force; $Ansible.Changed = $true }
+
+# The DC's certificate (LDAPS, WinRM, PKINIT). Autoenrollment (GPO) renews it.
+- name: DC certificate from the KerberosAuthentication template
+  ansible.windows.win_powershell:
+    script: |
+      $Ansible.Changed = $false
+      $ca = (Get-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Services\CertSvc\Configuration).Active
+      $dc = { Get-ChildItem Cert:\LocalMachine\My | Where-Object {
+        $_.Issuer -like "CN=$ca*" -and $_.NotAfter -gt (Get-Date).AddDays(30) -and
+        ($_.Extensions | Where-Object { $_.Oid.Value -eq '1.3.6.1.4.1.311.21.7' -and $_.Format(0) -like '*Kerberos*' }) } |
+        Sort-Object NotAfter | Select-Object -Last 1 }
+      $cert = & $dc
+      if (-not $cert) {
+        Get-Certificate -Template KerberosAuthentication -CertStoreLocation Cert:\LocalMachine\My | Out-Null
+        $cert = & $dc
+        # Make LDAPS pick the new certificate without a reboot.
+        $root = [ADSI]'LDAP://localhost/RootDSE'; $root.Put('renewServerCertificate', 1); $root.SetInfo()
+        $Ansible.Changed = $true
+      }
+      # WinRM over HTTPS with the domain certificate instead of the self-signed bootstrap one.
+      $l = Get-ChildItem WSMan:\localhost\Listener | Where-Object Keys -contains 'Transport=HTTPS'
+      $path = Join-Path $l.PSPath 'CertificateThumbprint'
+      if ((Get-Item $path).Value -ne $cert.Thumbprint) { Set-Item $path $cert.Thumbprint -Force; $Ansible.Changed = $true }
+
+- name: Root certificate (PEM)
+  ansible.windows.win_powershell:
+    script: |
+      $Ansible.Changed = $false
+      $ca = (Get-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Services\CertSvc\Configuration).Active
+      $c = Get-ChildItem Cert:\LocalMachine\Root | Where-Object { $_.Subject -like "CN=$ca*" -and $_.Subject -eq $_.Issuer } | Sort-Object NotAfter | Select-Object -Last 1
+      "-----BEGIN CERTIFICATE-----`n" + [Convert]::ToBase64String($c.RawData, 'InsertLineBreaks').Replace("`r", '') + "`n-----END CERTIFICATE-----`n"
+  register: dc01_root
+
+# Public certificate, committed: Keycloak, mail and every Linux host trust AD's LDAPS with it.
+- name: Root certificate into the repo (ansible/files/pki/ad-root-ca.crt)
+  ansible.builtin.copy:
+    content: "{{ dc01_root.output[0] }}"
+    dest: "{{ playbook_dir }}/files/pki/ad-root-ca.crt"
+    mode: "0644"
+  delegate_to: localhost
+  become: false
+
+# Windows members trust step-ca's root (Linux services' certificates) through AD.
+- name: Publish the step-ca root to AD
+  ansible.windows.win_powershell:
+    script: |
+      $Ansible.Changed = $false
+      $pem = @'
+      {{ homelab_ca_roots['homelab-root-ca'] | trim | indent(6) }}
+      '@
+      $cert = [Security.Cryptography.X509Certificates.X509Certificate2]::new([Text.Encoding]::ASCII.GetBytes(($pem -split "`n" | ForEach-Object Trim) -join "`n"))
+      $cfg = (Get-ADRootDSE).configurationNamingContext
+      $published = Get-ADObject -SearchBase "CN=Certification Authorities,CN=Public Key Services,CN=Services,$cfg" -Filter * -Properties cACertificate |
+        ForEach-Object { $_.cACertificate } | Where-Object { [Convert]::ToBase64String($_) -eq [Convert]::ToBase64String($cert.RawData) }
+      if (-not $published) {
+        $f = New-TemporaryFile; [IO.File]::WriteAllBytes($f, $cert.RawData)
+        certutil -dspublish -f $f RootCA | Out-Null; Remove-Item $f
+        $Ansible.Changed = $true
+      }
+  when: homelab_ca_roots['homelab-root-ca'] is defined
