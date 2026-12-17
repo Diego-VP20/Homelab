@@ -1,0 +1,42 @@
+# AD DNS is authoritative for corp.dvpdev.me inside the domain. It forwards everything else to
+# Unbound on OPNsense (DNSSEC-validating), never straight to the internet. OPNsense forwards
+# corp.dvpdev.me back here but keeps its own copy of the records below, so home devices
+# still resolve service names when dc01 is down. Same split as on OPNsense: proxy route
+# names point at the proxy, host names at the host.
+- name: Forward to Unbound only, no zone transfers, reverse zone
+  ansible.windows.win_powershell:
+    script: |
+      $Ansible.Changed = $false
+      $fw = '{{ homelab_networks[dc01.net].gateway }}'
+      $f = Get-DnsServerForwarder
+      if (@($f.IPAddress.IPAddressToString) -join ',' -ne $fw -or $f.UseRootHint) {
+        Set-DnsServerForwarder -IPAddress $fw -UseRootHint $false; $Ansible.Changed = $true
+      }
+      $z = Get-DnsServerZone '{{ domain }}'
+      if ($z.SecureSecondaries -ne 'NoTransfer' -or $z.DynamicUpdate -ne 'Secure') {
+        Set-DnsServerPrimaryZone '{{ domain }}' -SecureSecondaries NoTransfer -DynamicUpdate Secure; $Ansible.Changed = $true
+      }
+      if (-not (Get-DnsServerZone '10.10.10.in-addr.arpa' -ErrorAction SilentlyContinue)) {
+        Add-DnsServerPrimaryZone -NetworkId '{{ homelab_networks.servers.cidr }}' -ReplicationScope Forest -DynamicUpdate Secure
+        $Ansible.Changed = $true
+      }
+
+- name: Proxy route names → the reverse proxy
+  ansible.windows.win_dns_record:
+    zone: "{{ domain }}"
+    name: "{{ item.name }}"
+    type: A
+    value: "{{ homelab_hosts.opnsense.wan_ip }}"
+  loop: "{{ homelab_proxy_routes }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Host names → their address
+  ansible.windows.win_dns_record:
+    zone: "{{ domain }}"
+    name: "{{ item.key }}"
+    type: A
+    value: "{{ item.value.wan_ip | default(item.value.ip) }}" # opnsense: its home-LAN address, like Unbound
+  loop: "{{ homelab_hosts | dict2items | rejectattr('key', 'eq', 'dc01') }}"
+  loop_control:
+    label: "{{ item.key }}"

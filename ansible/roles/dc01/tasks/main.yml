@@ -1,0 +1,73 @@
+# dc01: unattended install (bootstrap.yml, on the Proxmox host), then over WinRM: updates,
+# licence, forest promotion, hardening, DNS, accounts and the enterprise CA. See docs/dc01.md.
+- name: Has the VM been bootstrapped?
+  ansible.builtin.stat:
+    path: /var/lib/homelab/dc01-{{ dc01.vmid }}.bootstrapped
+  delegate_to: pve
+  register: dc01_marker
+
+- name: Bootstrap
+  ansible.builtin.include_tasks: bootstrap.yml
+  when: not dc01_marker.stat.exists
+
+# Patched before anything else: AD CS had critical holes in 2026 (Certighost CVE-2026-54121,
+# CVE-2026-62818) and Server 2025 DCs had firewall-profile and restart-loop bugs.
+- name: Windows updates
+  ansible.windows.win_updates:
+    category_names: [SecurityUpdates, CriticalUpdates, UpdateRollups, Updates]
+    reboot: true
+    reboot_timeout: 3600
+  tags: [upgrade]
+
+- name: Is this already a domain controller?
+  ansible.windows.win_powershell:
+    script: |
+      $Ansible.Changed = $false
+      @{
+        dc = (Get-CimInstance Win32_ComputerSystem).DomainRole -ge 4
+        eval = (Get-WindowsEdition -Online).Edition -like '*Eval*'
+      }
+  register: dc01_state
+
+# An evaluation DC can't change edition later, so this is the only chance. A key that
+# doesn't fit (e.g. a client key) fails here and the server stays on the evaluation licence.
+- name: Convert the evaluation edition with D.'s key (before promotion only)
+  ansible.windows.win_command: >-
+    DISM /Online /Set-Edition:{{ 'ServerDatacenter' if windows_isos.server_2025.image_index == 3 else 'ServerStandard' }}
+    /ProductKey:{{ dc01_product_key }} /AcceptEula /NoRestart /Quiet
+  register: dc01_edition
+  failed_when: false
+  no_log: true
+  when: dc01_product_key | length > 0 and dc01_state.output[0].eval and not dc01_state.output[0].dc
+
+- name: Edition conversion result
+  ansible.builtin.debug:
+    msg: >-
+      {{ 'Converted; rebooting.' if dc01_edition.rc in [0, 3010] else
+         'Key not accepted (DISM rc ' ~ dc01_edition.rc ~ '); staying on the evaluation licence.' }}
+  when: dc01_edition is not skipped
+
+- name: Reboot after the edition change
+  ansible.windows.win_reboot:
+    reboot_timeout: 3600
+  when: dc01_edition is not skipped and dc01_edition.rc in [0, 3010]
+
+- name: Forest
+  ansible.builtin.import_tasks: domain.yml
+  become: true
+
+- name: Hardening
+  ansible.builtin.import_tasks: hardening.yml
+  become: true
+
+- name: DNS
+  ansible.builtin.import_tasks: dns.yml
+  become: true
+
+- name: OUs, groups and accounts
+  ansible.builtin.import_tasks: accounts.yml
+  become: true
+
+- name: Enterprise root CA
+  ansible.builtin.import_tasks: adcs.yml
+  become: true

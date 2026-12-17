@@ -16,7 +16,7 @@ How this repo is laid out and how a service adds its piece. Read this before bui
 | `tofu/stacks/_common/` | Provider, state encryption, variables. Symlinked into every stack. |
 | `tofu/modules/debian-vms/` | Builds all Debian VMs of one service from `hosts.yml`. |
 | `secrets.sops.yaml` | Repo secrets, encrypted with SOPS + age. |
-| `docs/` | This page, [security](security.md), [state](STATE.md), [install](proxmox-install.md), [opnsense](opnsense.md), [pki](pki.md), [bastion](bastion.md). |
+| `docs/` | This page, [security](security.md), [state](STATE.md), [install](proxmox-install.md), [opnsense](opnsense.md), [pki](pki.md), [bastion](bastion.md), [dc01](dc01.md). |
 
 Separate stacks mean separate state files, so threads working on different services never
 overwrite each other's state. Only one person or thread applies a given stack at a time.
@@ -26,7 +26,7 @@ overwrite each other's state. Only one person or thread applies a given stack at
 | Net | Bridge | CIDR | Gateway / DNS | Purpose |
 | --- | --- | --- | --- | --- |
 | `lan` | vmbr0 (eno1) | 192.168.0.0/24 | 192.168.0.1 | Home LAN. Only the host, iLO and OPNsense's WAN leg. |
-| `servers` | vmbr1 (no uplink, no host IP) | 10.10.10.0/24 | 10.10.10.1 (OPNsense) / 10.10.10.10 (dc01) | All services. |
+| `servers` | vmbr1 (no uplink, no host IP) | 10.10.10.0/24 | 10.10.10.1 (OPNsense; forwards `corp.dvpdev.me` to dc01). Windows members: 10.10.10.10 | All services. |
 | `lab` | vmbr2 (no uplink, no host IP) | 10.66.0.0/24 | 10.66.0.1 (OPNsense) | Isolated stealth Windows 11 VM. Internet only, never to `lan` or `servers`. |
 | admin VPN | WireGuard on OPNsense | 10.99.0.0/24 | | D.'s devices, to reach `servers` for SSH/Ansible. |
 
@@ -118,11 +118,10 @@ The home router can't route to 10.10.10.0/24, so home devices only ever talk to 
 - **LXC**: the Debian 13 template is on the host (`pve_host`). Use
   `proxmox_virtual_environment_container` directly, unprivileged, no nesting unless needed.
   Prefer VMs for anything exposed.
-- **Windows (plan)**: the Windows thread builds one template per edition (Server 2025 Core,
-  Win11 Enterprise) with an `autounattend.xml` and VirtIO drivers, sysprepped and stored as VM
-  9000+. Services then clone it in their stack (`clone` block) and Ansible (WinRM over HTTPS
-  or SSH) joins the domain. ISOs are fetched with `proxmox_download_file` (`content_type = iso`)
-  in that thread's stack.
+- **Windows Server**: no template yet (dc01 is the only one). `tofu/stacks/dc01` downloads the
+  pinned evaluation and VirtIO ISOs; `roles/dc01` installs unattended from an answer-file CD
+  and manages the host over WinRM (HTTPS, admin VPN only). Build a sysprepped template (VM
+  9000+) once a second Windows Server is needed. See [dc01](dc01.md).
 - **Lab stealth VM** is not built from a template: e1000e NIC, SATA disk, no VirtIO, no guest
   agent, TPM + Secure Boot, 256 GB thin disk. The hidden-hypervisor and SMBIOS/disk/MAC spoofing
   `args` can only be set by root@pam, so the lab thread sets them with Ansible over root SSH

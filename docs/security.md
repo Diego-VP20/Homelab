@@ -90,3 +90,37 @@ SSH path into the servers net. Checked on 2026-12-16 against Debian 13 (OpenSSH 
 | B11 | Shared client connection (`ControlPersist 1h`) on D.'s machine (also CVE-2026-35388, unconfirmed mux sessions). | Anything running as D. can use the open connection without the TOTP for up to an hour. | Accepted: the same user already holds the SSH key. Socket in `~/.ssh` (0700). Close early with `ssh -O exit bastion`. | [bastion](bastion.md) |
 | B12 | TOTP replay inside its 30 s window. | A code seen over the shoulder works once more. | Accepted: `DISALLOW_REUSE` makes PAM rewrite the file (breaks IaC idempotency); the attacker would also need the SSH key and the VPN. | `tasks/main.yml` |
 | B13 | `admin` has passwordless sudo on the bastion (cloud-init). | Bastion compromise via admin = root there. | Accepted: same key + TOTP as the jump itself; root there gives no keys for the servers (nothing stored on the bastion). | accepted |
+
+## dc01
+
+Scope: the domain controller dc01 (AD DS, AD DNS, AD CS enterprise root CA) on Windows Server
+2025 Core ([design](dc01.md)). Checked on 2026-12-16 against Server 2025 build 26100 and the
+AD CS research up to Certighost (2026).
+
+| # | Finding | Risk | Fix | Where |
+| --- | --- | --- | --- | --- |
+| D1 | Install media is months behind; 2026 brought critical AD CS bugs (Certighost CVE-2026-54121: any user can impersonate a DC; CVE-2026-62818 RCE) and Server 2025 DC bugs (wrong firewall profile after reboot, restart loops). | Known holes on day one. | Windows Update (security, critical, rollups) runs before promotion and before the CA is installed, and on every deploy (`--tags upgrade`). | `tasks/main.yml` |
+| D2 | Install media integrity. | Tampered ISO. | Evaluation and VirtIO ISOs pinned by SHA-256 (taken once over HTTPS; neither is published signed). | `hosts.yml` → `windows_isos` |
+| D3 | Answer file holds the Administrator password in plain text. | Password left on the host. | The answer-file CD lives only for the first boot; Ansible ejects and deletes it once WinRM answers. | `tasks/bootstrap.yml` |
+| D4 | Management plane. Server Core still offers WinRM over HTTP (5985) to every network. | Credential theft, lateral movement. | WinRM over HTTPS only, Basic auth and unencrypted traffic off, 5986 allowed from the admin VPN only. RDP stays off. | `templates/bootstrap.ps1.j2` |
+| D5 | LDAP simple binds and NTLM relay to LDAP. | Cleartext passwords, relay to the DC. | LDAP signing required (`LDAPServerIntegrity=2`), channel binding always (`LdapEnforceChannelBinding=2`). Services bind over LDAPS. | `tasks/hardening.yml` |
+| D6 | NTLMv1/LM and RC4/DES Kerberos. | Crackable hashes, Kerberoasting with RC4. | NTLMv2 only (`LmCompatibilityLevel=5`), Kerberos AES only, domain-wide by GPO "Homelab Baseline". | `tasks/hardening.yml` |
+| D7 | Any user may join 10 computers (`ms-DS-MachineAccountQuota`). | RBCD / relay attacks. | Quota 0. | `tasks/hardening.yml` |
+| D8 | Print spooler on a DC; NetBIOS and LLMNR. | Coercion (PrinterBug), name-poisoning. | Server 2025 Core ships without the spooler. NetBIOS over TCP/IP off, LLMNR off by GPO. SMB signing required (2025 default, enforced). | `tasks/hardening.yml` |
+| D9 | Default password policy (7 chars, no lockout). | Password guessing. | 14 chars min, complexity, lockout after 10 tries for 15 min, no forced expiry (NIST). | `tasks/hardening.yml` |
+| D10 | No backups (by decision). | A deleted user or OU is gone for good. | AD recycle bin on. Everything in OU=Homelab is rebuilt from code; passwords live in SOPS. | `tasks/domain.yml` |
+| D11 | Ansible doesn't verify the WinRM certificate (it connects by IP; the certificate names the host). | MITM on the path. | Accepted: the path is WireGuard to OPNsense, then the internal bridge. WinRM uses the CA-issued certificate after setup. | `group_vars/windows.yml` |
+| D12 | Service accounts used for LDAP lookups. | A leaked bind password = interactive logon. | Plain users in `hl-svc-accounts`, denied interactive, RDP, batch and service logon on the DC; passwords in SOPS. D.'s admin account is separate from his daily one and in Protected Users. | `tasks/accounts.yml` |
+| D13 | Local admin passwords of future members. | One password everywhere. | Windows LAPS schema and GPO (encrypted in AD, 20 chars). | `tasks/hardening.yml`, `tasks/accounts.yml` |
+| D14 | DNS: open zone transfers, recursion to the internet without DNSSEC. | Domain map leaks, spoofed answers. | Zone transfers off, secure dynamic updates only, forwarding only to Unbound on OPNsense (DNSSEC), no root hints. | `tasks/dns.yml` |
+| D15 | Server 2025 DCs as schema master corrupt the schema when an app extends it (Exchange case). | Broken replication. | Not hit: no schema extensions except Windows LAPS (Microsoft's own). Re-check before extending the schema. | note |
+| A1 | Default templates published (User, WebServer, SubCA, EFS, ...). ESC1/ESC15/ESC17: templates with requester-supplied subject + server/client auth. | Certificates for any name, incl. a DC or admin. | Only `KerberosAuthentication` (DC) and `Machine` (members) are published, both take the subject from AD. | `tasks/adcs.yml` |
+| A2 | `EDITF_ATTRIBUTESUBJECTALTNAME2` (ESC6). | Any request may add a SAN. | Flag forced off. | `tasks/adcs.yml` |
+| A3 | Unencrypted RPC enrollment (ESC11), web enrollment (ESC8). | NTLM relay to the CA. | `IF_ENFORCEENCRYPTICERTREQUEST` on; no Web Enrollment, CES, CEP or NDES installed. | `tasks/adcs.yml` |
+| A4 | Weak certificate mapping (ESC9/ESC10/ESC16). | Impersonation through altered UPNs. | `StrongCertificateBindingEnforcement=2` on the KDC. | `tasks/hardening.yml` |
+| A5 | CA on the DC itself. | CA key and DC fall together. | Accepted: both are tier 0 and on the same host anyway; one VM keeps the lab lean. | accepted |
+| A6 | CA key in software (no HSM). | Key theft with admin on dc01. | Accepted; RSA 4096, SHA-256, 10 years. The root is not name-constrained (unlike step-ca's), so a compromised dc01 could issue certificates any machine trusting it accepts for any name: trust it only on homelab machines, and treat dc01 as tier 0. | accepted |
+| A7 | Linux services trust a second CA (step-ca). | Mixed trust. | Separate on purpose: step-ca is name-constrained and can't sign an AD CS sub-CA. Its root is published to AD for Windows members; the AD root is committed for Linux. | `tasks/adcs.yml` |
+| A8 | Evaluation licence. | The server shuts down hourly after 180 days unless rearmed. | Ansible tries D.'s key before promotion; otherwise rearm (`slmgr /rearm`, 5×). See [dc01](dc01.md#licence). | `tasks/main.yml` |
+
+Manual for D.: put a strong password into `DC01_D_ADMIN_PASSWORD`/`DC01_D_PASSWORD` if you prefer your own (`sops set`), and keep the Administrator and DSRM passwords in KeePassXC.

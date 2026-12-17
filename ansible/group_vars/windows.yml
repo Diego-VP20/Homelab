@@ -1,0 +1,15 @@
+# Windows hosts: WinRM over HTTPS (5986, admin VPN only) as the built-in Administrator
+# (the domain's Administrator once dc01 is promoted). NTLMv2 with message encryption.
+# The certificate isn't verified: Ansible connects by IP and the WinRM certificate only names
+# the host (accepted, see docs/security.md D11; the path is WireGuard + an internal bridge).
+ansible_connection: winrm
+ansible_port: 5986
+ansible_winrm_transport: ntlm
+ansible_winrm_server_cert_validation: ignore
+ansible_user: Administrator
+ansible_password: "{{ lookup('env', 'DC01_ADMIN_PASSWORD') }}"
+# Tasks that write to AD, SYSVOL or the CA run with `become` (runas): a WinRM network logon
+# has no credentials for the second hop (SYSVOL share, AD CS enrollment).
+ansible_become_method: runas
+ansible_become_user: Administrator
+ansible_become_password: "{{ ansible_password }}"

@@ -1,0 +1,73 @@
+# OU=Homelab holds everything we create; the built-in containers stay untouched.
+- name: OU=Homelab
+  microsoft.ad.ou:
+    name: Homelab
+    path: "{{ dc01_base_dn }}"
+    protect_from_deletion: true
+
+- name: OUs below it
+  microsoft.ad.ou:
+    name: "{{ item }}"
+    path: "{{ dc01_ou }}"
+    protect_from_deletion: true
+  loop: "{{ dc01_ous }}"
+
+- name: Members may write their own LAPS passwords
+  ansible.windows.win_powershell:
+    script: |
+      $Ansible.Changed = $false # re-adding the same ACE is a no-op
+      foreach ($ou in 'Servers', 'Workstations') { Set-LapsADComputerSelfPermission -Identity "OU=$ou,{{ dc01_ou }}" | Out-Null }
+
+- name: Groups (global security)
+  microsoft.ad.group:
+    name: "{{ item.name }}"
+    path: OU=Groups,{{ dc01_ou }}
+    scope: global
+    category: security
+  loop: "{{ dc01_groups }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+# Service accounts: passwords from SOPS, never expire, no logon on dc01 (hl-svc-accounts).
+- name: Users and service accounts
+  microsoft.ad.user:
+    name: "{{ item.name }}"
+    sam_account_name: "{{ item.name }}"
+    upn: "{{ item.name }}@{{ domain }}"
+    firstname: "{{ item.firstname | default(omit) }}"
+    surname: "{{ item.surname | default(omit) }}"
+    email: "{{ item.email | default(omit) }}"
+    path: OU={{ item.ou }},{{ dc01_ou }}
+    password: "{{ lookup('env', item.password_env) }}"
+    update_password: when_changed
+    password_never_expires: "{{ item.service | default(false) }}"
+    user_cannot_change_password: "{{ item.service | default(false) }}"
+    description: "{{ 'service account' if item.service | default(false) else omit }}"
+    groups:
+      add: "{{ item.groups | default([]) }}"
+    state: present
+  loop: "{{ dc01_users }}"
+  loop_control:
+    label: "{{ item.name }}"
+  no_log: true
+
+- name: Group members
+  microsoft.ad.group:
+    name: "{{ item.name }}"
+    path: OU=Groups,{{ dc01_ou }}
+    members:
+      set: "{{ item.members }}"
+  loop: "{{ dc01_groups }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Service accounts may not log on interactively, over RDP, as batch or as a service
+  ansible.windows.win_user_right:
+    name: "{{ item }}"
+    users: ["{{ dc01_netbios }}\\hl-svc-accounts"]
+    action: add
+  loop:
+    - SeDenyInteractiveLogonRight
+    - SeDenyRemoteInteractiveLogonRight
+    - SeDenyBatchLogonRight
+    - SeDenyServiceLogonRight
