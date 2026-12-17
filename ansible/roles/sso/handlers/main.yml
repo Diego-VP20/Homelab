@@ -1,0 +1,16 @@
+# Order matters: build before restart.
+- name: build keycloak
+  # As root, so the code stays read-only for the service; data/ goes back to keycloak.
+  ansible.builtin.shell: "{{ sso_home }}/bin/kc.sh build && chown -R keycloak:keycloak {{ sso_home }}/data"
+  changed_when: true
+
+- name: restart keycloak
+  ansible.builtin.systemd_service:
+    name: keycloak
+    state: restarted
+    daemon_reload: true
+
+- name: reload nftables
+  ansible.builtin.systemd_service:
+    name: nftables
+    state: reloaded

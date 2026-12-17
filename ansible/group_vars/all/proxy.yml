@@ -3,4 +3,15 @@
 # records (details: docs/opnsense.md#reverse-proxy-how-a-service-registers).
 #   - name: git                      # becomes git.corp.dvpdev.me
 #     backend: http://10.10.10.30    # scheme://ip[:port]; prefer http, the proxy does TLS
-homelab_proxy_routes: []
+#     public_paths: [/app/*]         # optional: only these paths from home and servers; the rest
+#                                    # (admin UIs, APIs) only from the admin VPN
+# Don't name a route like a machine in hosts.yml: both get a DNS record.
+homelab_proxy_routes:
+  - name: sso # Keycloak; admin console and master realm only over the VPN
+    backend: http://10.10.10.12:8080
+    public_paths:
+      - /realms/corp/protocol/openid-connect/*
+      - /realms/corp/login-actions/*
+      - /realms/corp/account*
+      - /realms/corp/.well-known/*
+      - /resources/*

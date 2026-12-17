@@ -73,6 +73,9 @@ Then the normal run updates to the latest patch and installs the Caddy plugin.
    ```
 2. Run the firewall play. It adds a Caddy site (`/usr/local/etc/caddy/caddy.d/homelab.conf`)
    and a DNS record `git.corp.dvpdev.me → 192.168.0.4` in Unbound.
+   Optional `public_paths: [/app/*, ...]`: only those paths answer from home and servers,
+   everything else (admin UIs, APIs) only from the admin VPN (404 otherwise). Don't name a
+   route like a machine in `hosts.yml`: both get a DNS record.
 3. Nothing to open on OPNsense: the firewall may always reach the servers net. If the
    service runs its own host firewall, allow its port from 10.10.10.1.
 
