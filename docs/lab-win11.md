@@ -42,7 +42,7 @@ The install takes about 20 to 40 minutes. The ISO stays on the host
 (`local:iso/win11-x64-en-us.iso`) for a reinstall. D.'s key is read from
 `~/homelab/.secrets/win11-enterprise.key` on the machine running Ansible, never from the repo.
 
-**Reinstall:** `qm stop 620 && qm rollback 620 clean-install`. For a full rebuild, destroy
+**Reinstall:** `qm stop 620 && qm rollback 620 clean-install`, then run the play again: the snapshot keeps the args of its day, the play brings back the current ones. For a full rebuild, destroy
 and re-apply the stack, delete `/var/lib/homelab/lab-win11-620.installed` on the host and run
 the play again.
 
