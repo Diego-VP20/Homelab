@@ -1,0 +1,12 @@
+# Managed by Ansible (roles/bookstack). Plain HTTP for the reverse proxy only (the Proxmox
+# firewall lets nothing else reach port 80); TLS ends on the proxy.
+<VirtualHost *:80>
+	ServerName {{ bookstack_fqdn }}
+	DocumentRoot /var/www/bookstack/public
+	<Directory /var/www/bookstack/public>
+		Require all granted
+		AllowOverride All
+		Options FollowSymLinks
+	</Directory>
+	Header always set Strict-Transport-Security "max-age=15552000; includeSubDomains"
+</VirtualHost>

@@ -1,0 +1,13 @@
+# Pinned release (GitHub tag archive; sha256 taken when pinning). v26.12.1 fixes the
+# OIDC/LDAP empty-ID login mix-up, so don't go below it. Upgrade: bump both, run the play;
+# each version gets its own directory and /var/www/bookstack switches over after migrating.
+bookstack_version: v26.12.1
+bookstack_sha256: 2602da9a92525d83ba5514049c1cfcc45a9a29878cc80f705c60a1a59b60baa1
+
+bookstack_fqdn: bookstack.{{ domain }}
+bookstack_admin_email: admin@{{ domain }}
+bookstack_admin_password: "{{ lookup('env', 'BOOKSTACK_ADMIN_PASSWORD') }}"
+bookstack_app_key: "{{ lookup('env', 'BOOKSTACK_APP_KEY') }}"
+bookstack_db_password: "{{ lookup('env', 'BOOKSTACK_DB_PASSWORD') }}"
+bookstack_proxy: 10.10.10.1
+php_version: "8.4"
