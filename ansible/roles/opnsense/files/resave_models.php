@@ -19,6 +19,8 @@ $models = [
     'OPNsense\Wireguard\Server',
     'OPNsense\Unbound\Unbound',
     'OPNsense\Caddy\Caddy', // only once os-caddy is installed
+    'OPNsense\NodeExporter\General', // only once os-node_exporter is installed
+    'OPNsense\Syslog\Syslog',
 ];
 $errors = 0;
 foreach ($models as $cls) {

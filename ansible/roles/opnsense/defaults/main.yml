@@ -20,4 +20,7 @@ opnsense_wg_peers:
     ip: 10.99.0.3
     public_key: KGGC0nmMu2SATn7AlKvVBA78R9tKnn5BR/Py+Po112o=
 
-opnsense_plugins: [os-caddy]
+opnsense_plugins: [os-caddy, os-node_exporter] # node_exporter: metrics for mon (docs/monitoring.md)
+
+# iLO, which mon may read over Redfish (rule 209). The Proxmox host comes from the inventory.
+opnsense_ilo_ip: 192.168.0.2
