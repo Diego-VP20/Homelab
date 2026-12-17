@@ -67,7 +67,7 @@ Checked on 2026-12-16 against step-ca 0.31.0 (released that day).
 | C8 | Package supply chain. | Tampered step-ca binary. | HTTPS repo, signature checked by apt against a key pinned in the repo (fingerprint `35BAA0B33E9EB396F59CA838C0BA5CE6DC6315A3`), not downloaded at deploy time. | `files/smallstep.asc` |
 | C9 | SSH on the CA VM. | Admin access from any server. | SSH only from the bastion; keys only, no root (`debian_base`). | `defaults/main.yml` |
 | C10 | No backups. | VM loss = ACME accounts and issued-cert list lost. | Accepted: rebuild re-signs a new intermediate automatically; clients register again. | accepted |
-| O12 | (OPNsense) proxy → backend TLS not verified, Caddy's own local CA. | MITM inside the servers net; certificate warnings. | **Fixed**: Caddy gets its certificates from step-ca and verifies `https://` backends against the root, by host name. | `opnsense/templates/homelab.*.j2` |
+| O12 | (OPNsense) proxy → backend TLS not verified, Caddy's own local CA. | MITM inside the servers net; certificate warnings. | **Fixed**: the proxy serves a Let's Encrypt wildcard and verifies `https://` backends against the step-ca root, by host name. | `opnsense/templates/homelab.*.j2` |
 | 10 | (foundation) OpenTofu talks to Proxmox with `insecure = true`. | MITM on the LAN could capture the token. | Still open: the host can't reach the CA (home LAN → servers is blocked). Next step: a 1-year cert for `pve.corp.dvpdev.me` + 192.168.0.3 issued at deploy time, once D.'s machines trust the root. | follow-up |
 
 ## Bastion
@@ -306,3 +306,16 @@ Checked on 2026-12-16 against GitLab CE 19.6.4, GitLab Runner 19.6.3 and OpenBao
 
 Manual for **D.**: on the first GitLab login as root, set up 2FA (GitLab asks). Copy the
 OpenBao unseal keys and root token into KeePassXC, then delete `~/homelab/.secrets/openbao-init.json`.
+
+## Let's Encrypt on the proxy
+
+Scope: public certificates for the reverse proxy via Cloudflare DNS-01 ([pki](pki.md#lets-encrypt-on-the-proxy)).
+Checked on 2026-12-16 against os-caddy 2.2.5 / Caddy 2.11.9 on OPNsense 26.7.
+
+| # | Finding | Risk | Fix | Where |
+| --- | --- | --- | --- | --- |
+| L1 | A Cloudflare token with broad rights (global API key, all zones, account settings). | A leaked token takes over the public domain (MX, web, NS records). | Scoped API token: only Zone → DNS → Edit on `dvpdev.me`, one-year expiry, optional client IP filter. Never the global API key. | D. (Cloudflare), [pki](pki.md#lets-encrypt-on-the-proxy) |
+| L2 | The token sits in a config file on the firewall and could leak through logs or `--diff`. | Token in session logs or Ansible output. | SOPS in the repo; on the firewall only in `caddy.d/homelab-acme.global`, mode 0600; the Ansible task has `no_log` and `diff: false`; not in config.xml or its backups. | `roles/opnsense/tasks/main.yml` |
+| L3 | Certificate Transparency publishes every name a public CA signs. | Internal service names become public knowledge (useful for reconnaissance). | One wildcard `*.corp.dvpdev.me`; individual names never reach the logs. They are still not resolvable or reachable from the internet. | `templates/homelab.conf.j2` |
+| L4 | A wildcard key covers every name. | Stealing it allows impersonating any `corp.dvpdev.me` name. | The key stays on the firewall, which already terminates all proxied TLS; a firewall compromise would expose the traffic anyway. Names other than the configured routes are dropped (`abort`). | accepted |
+| L5 | DNS-01 propagation checks against the local Unbound, which answers `corp.dvpdev.me` itself. | Failed or stuck validations (rate limit: 5 failures per hour). | Caddy checks propagation against 1.1.1.1/1.0.0.1. | `homelab-acme.global.j2` |
