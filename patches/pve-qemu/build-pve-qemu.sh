@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+# Build a patched pve-qemu for the homelab lab VM (VM 620).
+#
+# Runs in a Debian 13 (trixie) container / CI runner — NOT on the Proxmox host, and NOT in the
+# repo's own cloud thread (git is blocked there; the host only ever `apt install`s the result).
+#
+# Produces: pve-qemu-kvm_<UPSTREAM>+homelab1_amd64.deb (and the usual siblings) in ../out/.
+#
+# Usage:  build-pve-qemu.sh <upstream-version>   e.g. build-pve-qemu.sh 11.1.3-4
+set -euo pipefail
+
+UPSTREAM="${1:?usage: build-pve-qemu.sh <upstream-version, e.g. 11.1.3-4>}"
+SUFFIX="+homelab1"
+HERE="$(cd "$(dirname "$0")" && pwd)"
+PATCH="$HERE/0001-homelab-stealth.patch"
+WORK="$(mktemp -d)"
+OUT="$HERE/out"; mkdir -p "$OUT"
+
+echo "::group::apt sources + build deps"
+export DEBIAN_FRONTEND=noninteractive
+# Proxmox no-subscription + the devel source repo that carries pve-qemu source.
+install -d /etc/apt/keyrings
+cat >/etc/apt/sources.list.d/proxmox.sources <<'EOF'
+Types: deb deb-src
+URIs: http://download.proxmox.com/debian/pve
+Suites: trixie
+Components: pve-no-subscription
+Signed-By: /usr/share/keyrings/proxmox-archive-keyring.gpg
+EOF
+apt-get update
+apt-get install -y --no-install-recommends \
+    ca-certificates curl git build-essential devscripts equivs quilt \
+    dpkg-dev fakeroot proxmox-archive-keyring
+apt-get update
+echo "::endgroup::"
+
+echo "::group::fetch pve-qemu source $UPSTREAM"
+cd "$WORK"
+# Prefer the matching source package; fall back to the git tag if the version is in the archive.
+if apt-get source "pve-qemu-kvm=$UPSTREAM"; then
+    SRCDIR="$(find . -maxdepth 1 -type d -name 'pve-qemu*' | head -n1)"
+else
+    echo "source $UPSTREAM not in archive; cloning git tag"
+    git clone https://git.proxmox.com/git/pve-qemu.git
+    SRCDIR="$WORK/pve-qemu"
+    cd "$SRCDIR"
+    git checkout "pve-qemu-kvm/$UPSTREAM" 2>/dev/null || git checkout "v$UPSTREAM" 2>/dev/null || {
+        echo "FATAL: cannot find tag for $UPSTREAM"; exit 3; }
+    git submodule update --init --recursive
+    cd "$WORK"
+fi
+cd "$SRCDIR"
+echo "::endgroup::"
+
+echo "::group::apply homelab patch"
+# Add our patch to the Proxmox patch series (same channel Proxmox uses to patch the qemu submodule).
+test -f "$PATCH"
+cp "$PATCH" debian/patches/
+if [ -f debian/patches/series ]; then
+    grep -qxF "$(basename "$PATCH")" debian/patches/series || echo "$(basename "$PATCH")" >> debian/patches/series
+else
+    echo "$(basename "$PATCH")" > debian/patches/series
+fi
+# Dry-run the patch against the submodule so we FAIL LOUDLY and early if it no longer applies.
+if [ -d qemu ]; then
+    ( cd qemu && git apply --check "../$PATCH" ) || {
+        echo "FATAL: homelab patch does not apply cleanly to qemu $UPSTREAM"; exit 4; }
+fi
+echo "::endgroup::"
+
+echo "::group::changelog bump"
+EMAIL="homelab@dvpdev.me" DEBFULLNAME="Homelab CI" \
+  dch -v "${UPSTREAM}${SUFFIX}" -D trixie \
+  "Homelab: add fw_cfg-gated anti-detection patch for the lab analysis VM (off by default)."
+echo "::endgroup::"
+
+echo "::group::install build-deps"
+mk-build-deps -ir -t "apt-get -y --no-install-recommends" debian/control
+echo "::endgroup::"
+
+echo "::group::build"
+# No signing; binary packages only.
+dpkg-buildpackage -b -us -uc
+echo "::endgroup::"
+
+cp "$WORK"/*.deb "$OUT"/ 2>/dev/null || cp "$(dirname "$SRCDIR")"/*.deb "$OUT"/
+echo "Built:"; ls -1 "$OUT"/*.deb
