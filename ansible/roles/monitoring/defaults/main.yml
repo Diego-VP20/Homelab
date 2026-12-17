@@ -1,0 +1,55 @@
+# Monitoring on mon: Prometheus, Alertmanager, Loki, Grafana and the exporters for the
+# Proxmox host, iLO and OPNsense. Design and conventions: docs/monitoring.md.
+
+monitoring_retention: 7d # Prometheus and Loki
+prometheus_retention_size: 15GB # hard cap, whichever comes first
+
+# Pinned upstream releases. Update: new version + the sha256 from the GitHub release
+# (gh api repos/<owner>/<repo>/releases/tags/<tag> --jq '.assets[] | .name, .digest').
+# Prometheus: stay on the LTS line (3.13 LTS until 2027-07).
+prometheus_version: 3.13.7
+prometheus_sha256: 69b8fa6c5edd912da5f5ad1d8a89520c325cd859a0838b30bf98621e593dac89
+alertmanager_version: 0.35.1
+alertmanager_sha256: 626bb9ae4486e14044705a6d6a0394f2ad8e3bf40df918f18f15b3d3775aa069
+idrac_exporter_version: 3.1.0 # Redfish exporter, works with iLO 5
+idrac_exporter_sha256: cd11dc8246a5de5ac512ed25e91084162a275afafe4d86b7498318b8adac30ed
+pve_exporter_version: 3.12.0 # PyPI prometheus-pve-exporter
+
+# Proxmox host, read through its API with a read-only token (PVEAuditor).
+pve_api_host: 192.168.0.3
+pve_exporter_user: prometheus@pve
+pve_exporter_token: mon
+
+# iLO 5 over Redfish. The exporter verifies iLO's own certificate (files/ilo.pem, pinned)
+# and its name, so the target is the name in that certificate, mapped to the IP in /etc/hosts.
+# If iLO gets a new certificate: replace files/ilo.pem (and the name if it changed).
+ilo_ip: 192.168.0.2
+ilo_name: ILOCZ292205F3
+# The iLO login comes from ~/homelab/.secrets/ilo.env (never the repo); without it the exporter is skipped.
+ilo_enabled: "{{ lookup('env', 'ILO_EXPORTER_USER') | length > 0 }}"
+
+# Grafana dashboards from grafana.com, pinned by revision and checksum.
+# Own dashboards: drop the JSON into files/dashboards/ (docs/monitoring.md).
+grafana_gnet_dashboards:
+  - name: node-exporter-full
+    id: 1860
+    revision: 46
+    sha256: e58ddc5dc535d4c901f94da9648bc3e3d5ae7b6f78e98e185bce8b289961cea3
+  - name: proxmox
+    id: 10347
+    revision: 5
+    sha256: ac7b52531baf0fd6563b8419742d80b738439ad5db6819aa2cbb7b11c6858eff
+grafana_url_dashboards:
+  - name: ilo
+    url: https://raw.githubusercontent.com/mrlhansen/idrac_exporter/v3.1.0/grafana/idrac.json
+    sha256: 2c95b79a00daedc29a20d33434084cccf1faa4cb6de87a5a8dfe65e9d6844084
+
+# Alert mails go out through the mail server (svc-grafana, password GRAFANA_SMTP_PASSWORD in
+# SOPS). Until that secret exists, alerts only show in Grafana and Alertmanager.
+monitoring_smtp_host: mail.{{ domain }}:587
+monitoring_smtp_user: svc-grafana
+monitoring_mail_from: grafana@{{ domain }}
+monitoring_alert_to: d@{{ domain }} # D.'s mailbox
+
+# Single sign-on through Keycloak (docs/sso.md). Turned on once SSO_CLIENT_GRAFANA_SECRET exists.
+grafana_sso_issuer: https://sso.{{ domain }}/realms/corp

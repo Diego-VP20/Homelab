@@ -3,6 +3,10 @@
     /usr/local/etc/rc.reload_all
     configctl webgui restart
     /usr/local/etc/rc.sshd
+    configctl syslog restart
+    if [ -x /usr/local/etc/rc.d/node_exporter ]; then
+      configctl template reload OPNsense/NodeExporter && configctl node_exporter restart
+    fi
   async: 300
   poll: 5
 

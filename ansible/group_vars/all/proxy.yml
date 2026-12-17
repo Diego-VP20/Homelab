@@ -15,3 +15,5 @@ homelab_proxy_routes:
       - /realms/corp/account*
       - /realms/corp/.well-known/*
       - /resources/*
+  - name: grafana
+    backend: http://10.10.10.20:3000

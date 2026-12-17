@@ -1,0 +1,74 @@
+// Managed by Ansible (roles/alloy). Metrics and logs of this host, pushed to mon.
+
+logging {
+  level = "warn"
+}
+
+// --- Metrics: the built-in node_exporter, plus local endpoints listed in hosts.yml (`metrics:`)
+prometheus.exporter.unix "node" {
+  enable_collectors = ["systemd"] // failed units alert
+}
+
+discovery.relabel "node" {
+  targets = prometheus.exporter.unix.node.targets
+  rule {
+    target_label = "instance"
+    replacement  = "{{ inventory_hostname }}"
+  }
+  rule {
+    target_label = "job"
+    replacement  = "node"
+  }
+}
+
+prometheus.scrape "node" {
+  targets         = discovery.relabel.node.output
+  scrape_interval = "30s"
+  forward_to      = [prometheus.remote_write.mon.receiver]
+}
+{% for m in homelab_hosts[inventory_hostname].metrics | default([]) %}
+
+prometheus.scrape "{{ m.job | replace('-', '_') }}" {
+  targets = [{
+    "__address__" = "127.0.0.1:{{ m.port }}",
+    "instance"    = "{{ inventory_hostname }}",
+    "job"         = "{{ m.job }}",
+  }]
+  metrics_path    = "{{ m.path | default('/metrics') }}"
+  scheme          = "{{ m.scheme | default('http') }}"
+  scrape_interval = "{{ m.interval | default('30s') }}"
+  forward_to      = [prometheus.remote_write.mon.receiver]
+}
+{% endfor %}
+
+prometheus.remote_write "mon" {
+  endpoint {
+    url = "http://{{ alloy_mon }}:9091/api/v1/metrics/write"
+  }
+}
+
+// --- Logs: the systemd journal
+loki.relabel "journal" {
+  forward_to = []
+  rule {
+    source_labels = ["__journal__systemd_unit"]
+    target_label  = "unit"
+  }
+  rule {
+    source_labels = ["__journal_priority_keyword"]
+    target_label  = "level"
+  }
+}
+
+loki.source.journal "journal" {
+  max_age       = "12h"
+  relabel_rules = loki.relabel.journal.rules
+  labels        = { job = "journal", host = "{{ inventory_hostname }}" }
+  forward_to    = [loki.write.mon.receiver]
+}
+
+loki.write "mon" {
+  endpoint {
+    url = "http://{{ alloy_mon }}:3100/loki/api/v1/push"
+  }
+}

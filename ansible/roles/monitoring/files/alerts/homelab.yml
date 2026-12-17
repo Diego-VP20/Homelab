@@ -1,0 +1,84 @@
+# Homelab-wide alerts. A service adds its own as files/alerts/<service>.yml (docs/monitoring.md).
+groups:
+  - name: homelab
+    rules:
+      - alert: TargetDown
+        expr: up == 0
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.job }} on {{ $labels.instance }} can't be scraped"
+
+      # Pushed hosts have no `up` on mon when they die: their series just stop.
+      - alert: HostNotReporting
+        expr: |
+          max by (instance) (max_over_time(up{job="node"}[1h]))
+            unless max by (instance) (up{job="node"})
+        for: 5m
+        labels: {severity: critical}
+        annotations:
+          summary: "{{ $labels.instance }} stopped sending metrics"
+
+      - alert: DiskAlmostFull
+        expr: |
+          node_filesystem_avail_bytes{fstype!~"tmpfs|ramfs|overlay|squashfs"}
+            / node_filesystem_size_bytes < 0.10
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.instance }}: {{ $labels.mountpoint }} has less than 10 % free"
+
+      - alert: MemoryLow
+        expr: node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes < 0.05
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.instance }} has less than 5 % memory available"
+
+      - alert: SystemdUnitFailed
+        expr: node_systemd_unit_state{state="failed"} == 1
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.instance }}: {{ $labels.name }} failed"
+
+      # The single 1 TB SSD: keep 250 to 300 GB free (docs/conventions.md).
+      - alert: ProxmoxStorageFilling
+        expr: pve_disk_usage_bytes{id=~"storage/.+"} / pve_disk_size_bytes > 0.70
+        for: 30m
+        labels: {severity: warning}
+        annotations:
+          summary: "Proxmox {{ $labels.id }} is over 70 % used"
+
+      - alert: ProxmoxGuestDown
+        expr: pve_up{id=~"(qemu|lxc)/.+"} == 0 and on (id) pve_onboot_status == 1
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "Proxmox guest {{ $labels.id }} should run at boot but is stopped"
+
+      # Not idrac_system_health: it stays "Warning" while only one of the two PSUs is plugged
+      # in (the second PSU is unplugged on purpose). Watch the parts instead; 0 = OK, 1 = Warning, 2 = Critical.
+      - alert: ServerHardwareNotHealthy
+        expr: |
+          label_replace(
+            {__name__=~"idrac_(cpu|memory_module|storage|storage_controller|storage_drive|storage_volume|sensors_fan|network_adapter|manager)_health"},
+            "part", "$1", "__name__", "idrac_(.+)_health"
+          ) > 0
+        for: 5m
+        labels: {severity: critical}
+        annotations:
+          summary: "iLO reports {{ $labels.part }} {{ $labels.id }} as {{ $labels.status }}: check the iLO event log"
+
+      - alert: SsdWearingOut
+        expr: idrac_storage_drive_life_left_percent < 10
+        for: 1h
+        labels: {severity: warning}
+        annotations:
+          summary: "Drive {{ $labels.id }} has {{ $value }} % life left"
+
+      - alert: PrometheusRulesFailing
+        expr: increase(prometheus_rule_evaluation_failures_total[10m]) > 0
+        labels: {severity: warning}
+        annotations:
+          summary: "Prometheus alert rules fail to evaluate"

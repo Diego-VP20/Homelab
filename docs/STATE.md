@@ -31,6 +31,11 @@ The target design is in [conventions](conventions.md). No secrets here.
 - step-ca 0.31.0 on `ca` (10.10.10.11), ACME at `https://ca.corp.dvpdev.me/acme/acme/directory`, 7-day certificates.
 - Offline root "dvpdev Homelab Root CA" trusted on the Proxmox host, every Debian VM and Caddy on OPNsense. Caddy gets its certificates from step-ca.
 
+## Monitoring
+
+- mon (VM 120, 10.10.10.20): Prometheus, Alertmanager, Loki, Grafana at https://grafana.corp.dvpdev.me.
+  Every Debian VM pushes metrics and logs with Alloy. See [monitoring](monitoring.md).
+
 ## Domain `dvpdev.me`
 
 - Registered at Namecheap, DNS on Cloudflare. No records. The AD domain `corp.dvpdev.me` is internal only.

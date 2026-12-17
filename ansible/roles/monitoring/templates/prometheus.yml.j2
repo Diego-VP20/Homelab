@@ -1,0 +1,59 @@
+# Managed by Ansible (monitoring). Pulls only what can't push: the Proxmox host (API), iLO
+# (Redfish), OPNsense (node_exporter plugin) and mon's own services. Every Debian VM pushes
+# through Alloy (roles/alloy), so it doesn't show up here.
+global:
+  scrape_interval: 30s
+  evaluation_interval: 30s
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: [127.0.0.1:9093]
+
+rule_files:
+  - /etc/prometheus/rules/*.yml
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: [127.0.0.1:9090]
+        labels: {instance: {{ inventory_hostname }}}
+
+  - job_name: alertmanager
+    static_configs:
+      - targets: [127.0.0.1:9093]
+        labels: {instance: {{ inventory_hostname }}}
+
+  - job_name: loki
+    static_configs:
+      - targets: [127.0.0.1:3101]
+        labels: {instance: {{ inventory_hostname }}}
+
+  - job_name: pve # Proxmox host through its API (read-only token)
+    metrics_path: /pve
+    params:
+      module: [default]
+      cluster: ["1"]
+      node: ["1"]
+    static_configs:
+      - targets: [{{ pve_api_host }}]
+        labels: {instance: pve}
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - target_label: __address__
+        replacement: 127.0.0.1:9221
+
+  - job_name: idrac # iLO 5 over Redfish; gentle interval, iLO is slow
+    scrape_interval: 2m
+    scrape_timeout: 90s
+    params:
+      target: [{{ ilo_name }}]
+    static_configs:
+      - targets: [127.0.0.1:9348]
+        labels: {instance: ilo}
+
+  - job_name: opnsense # node_exporter plugin, listens on the servers net only
+    static_configs:
+      - targets: [{{ homelab_hosts.opnsense.ip }}:9100]
+        labels: {instance: opnsense}

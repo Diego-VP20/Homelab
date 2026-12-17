@@ -14,7 +14,7 @@
 
 - name: Debian VM baseline
   hosts: debian:!bastions
-  roles: [debian_base, ca_trust]
+  roles: [debian_base, ca_trust, alloy] # alloy: metrics and logs to mon (docs/monitoring.md)
 
 # Service plays go below, one per service (see docs/conventions.md).
 
@@ -37,3 +37,7 @@
 - name: Mail (Postfix + Dovecot, internal only)
   hosts: mail
   roles: [mail]
+
+- name: Monitoring (Prometheus, Alertmanager, Loki, Grafana)
+  hosts: monitoring
+  roles: [monitoring]
