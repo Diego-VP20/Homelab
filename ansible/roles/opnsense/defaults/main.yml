@@ -24,3 +24,7 @@ opnsense_plugins: [os-caddy, os-node_exporter] # node_exporter: metrics for mon 
 
 # iLO, which mon may read over Redfish (rule 209). The Proxmox host comes from the inventory.
 opnsense_ilo_ip: 192.168.0.2
+
+# Cloudflare API token (Zone:DNS:Edit on dvpdev.me only) for the proxy's Let's Encrypt
+# DNS-01 challenge. In secrets.sops.yaml; expires 2027-12-16, see docs/pki.md.
+opnsense_cloudflare_dns_token: "{{ lookup('env', 'CLOUDFLARE_DNS_API_TOKEN') }}"

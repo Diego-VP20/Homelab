@@ -1,0 +1,6 @@
+# Managed by Ansible (roles/opnsense). Contains the Cloudflare API token: root-only, never logged.
+cert_issuer acme {
+	dir https://acme-v02.api.letsencrypt.org/directory
+	dns cloudflare {{ opnsense_cloudflare_dns_token }}
+	resolvers 1.1.1.1 1.0.0.1
+}

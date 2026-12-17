@@ -1,24 +1,34 @@
 # Managed by Ansible (roles/opnsense) from ansible/group_vars/all/proxy.yml.
+# One site for all routes, so only *.{{ domain }} appears in public certificate logs.
+{% if homelab_proxy_routes %}
+*.{{ domain }} {
 {% for r in homelab_proxy_routes %}
 {% set bip = r.backend | urlsplit('hostname') %}
 {% set bhost = homelab_hosts | dict2items | selectattr('value.ip', 'equalto', bip) | map(attribute='key') | first | default('') %}
-
-{{ r.name }}.{{ domain }} {
+	@{{ r.name }} host {{ r.name }}.{{ domain }}
 {% if r.public_paths is defined %}
 	# Everyone gets public_paths; everything else only from the admin VPN.
-	@restricted {
+	@{{ r.name }}_restricted {
 		not path {{ r.public_paths | join(' ') }}
 		not remote_ip {{ opnsense_wg_net }}
 	}
-	respond @restricted 404
 {% endif %}
-	reverse_proxy {{ r.backend }}{% if r.backend.startswith('https://') %} {
-		# Backend cert must come from step-ca for <host>.{{ domain }} (docs/pki.md)
-		transport http {
-			tls_trust_pool file /usr/local/etc/caddy/homelab-root-ca.crt
-			tls_server_name {{ bhost ~ '.' ~ domain if bhost else bip }}
-		}
-	}{% endif %}
+	handle @{{ r.name }} {
+{% if r.public_paths is defined %}
+		respond @{{ r.name }}_restricted 404
+{% endif %}
+		reverse_proxy {{ r.backend }}{% if r.backend.startswith('https://') %} {
+			# Backend cert must come from step-ca for <host>.{{ domain }} (docs/pki.md)
+			transport http {
+				tls_trust_pool file /usr/local/etc/caddy/homelab-root-ca.crt
+				tls_server_name {{ bhost ~ '.' ~ domain if bhost else bip }}
+			}
+		}{% endif %}
 
-}
+	}
 {% endfor %}
+	handle {
+		abort
+	}
+}
+{% endif %}
