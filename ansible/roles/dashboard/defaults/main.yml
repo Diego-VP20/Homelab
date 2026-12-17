@@ -1,0 +1,39 @@
+# Homepage (https://gethomepage.dev) on the `dash` VM, behind the proxy as home.<domain>.
+# The page is generated from hosts.yml and proxy.yml, so new services show up on their own
+# (docs/dashboard.md).
+dashboard_route: home
+dashboard_url: "https://{{ dashboard_route }}.{{ domain }}"
+dashboard_port: 3000
+
+# Pinned by digest. Update: pick a release on https://github.com/gethomepage/homepage/releases,
+# then read its digest from ghcr.io and change both parts here.
+dashboard_image: ghcr.io/gethomepage/homepage:v2.10.0@sha256:4bc3722255a9265326a963ec0897fd4281a3431f7506e0b4f72dd51187f2242f
+
+# Login. Password (DASHBOARD_AUTH_PASSWORD in secrets.sops.yaml) until Keycloak runs; then
+# set dashboard_oidc: true after registering the client (docs/dashboard.md#single-sign-on).
+dashboard_oidc: false
+dashboard_oidc_issuer: "https://sso.{{ domain }}/realms/corp"
+dashboard_oidc_client_id: homepage
+
+# Read-only Proxmox API access (role PVEAuditor) for the VM tiles and the Proxmox widget.
+dashboard_pve_url: "https://{{ hostvars['pve'].ansible_host }}:8006"
+dashboard_pve_node: pve
+dashboard_pve_user: homepage@pve
+dashboard_pve_token: dash
+
+# Who may connect to the VM (nftables, policy drop): the proxy to Homepage, admins to SSH.
+dashboard_proxy_source: "{{ homelab_networks.servers.gateway }}"
+dashboard_ssh_sources: ["{{ homelab_hosts.bastion.ip }}"] # SSH only through the bastion (docs/bastion.md)
+
+# Icons for proxy routes, by route name (names from https://dashboardicons.com or mdi-*).
+# A route can also set `icon`, `title`, `description` and `widget` itself (docs/dashboard.md).
+dashboard_icons:
+  git: gitlab.svg
+  grafana: grafana.svg
+  sso: keycloak.svg
+  nextcloud: nextcloud.svg
+  bookstack: bookstack.svg
+  bao: openbao.svg
+  ca: smallstep.svg
+  mail: mdi-email-outline
+  k3s: k3s.svg

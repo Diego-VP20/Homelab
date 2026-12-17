@@ -233,3 +233,20 @@ Checked on 2026-12-16 against the Nextcloud and BookStack security advisories an
 | W6 | Proxy headers, cookies, SSRF, scripts in pages. | Spoofed IPs, cookie theft, server-side fetches, stored XSS. | `APP_PROXIES=10.10.10.1`, secure cookies, `ALLOW_UNTRUSTED_SERVER_FETCHING=false`, `ALLOW_CONTENT_SCRIPTS=false`, robots off. | `env.j2` |
 | W7 | Release has no signature; PHP dependencies come from composer. | Supply-chain tampering. | Tag archive sha256 pinned; dependencies pinned by `composer.lock`. | accepted |
 | W8 | AUTH_METHOD=oidc disables local logins in BookStack. | Keycloak outage locks everyone out of the wiki. | Switch only once Keycloak is solid (follow-up); until then local accounts + MFA. | [cloud-wiki](cloud-wiki.md) |
+
+## Dashboard
+
+Scope: Homepage on VM 114 `dash` ([design](dashboard.md)). Checked on 2026-12-16 against
+Homepage v2.10.0 and its published advisories.
+
+| # | Finding | Risk | Fix | Where |
+| --- | --- | --- | --- | --- |
+| D1 | Homepage has no login by default; its widget proxy fetches data from backends with stored tokens. | Anyone on the home LAN sees a map of the lab and live data from every widget. | Built-in auth on: random password in SOPS now, Keycloak OIDC (MFA, `hl-admins` only) later. | `templates/homepage.env.j2` |
+| D2 | Past advisories: auth bypass via Next.js revalidation header (GHSA-qxcr-4rv3-v23r, fixed 2.6.0), widget proxy methods (GHSA-669x-4pg4-w24r, 2.2.0), path traversal (GHSA-rg3r-jprv-xq38), path disclosure (GHSA-c4qv-fm8g-wm67), request forgery and DNS rebinding (GHSA-24m5-7vjx-9x37, CVE-2024-42364). | Known holes if an old image runs. | v2.10.0 pinned by digest. `HOMEPAGE_ALLOWED_HOSTS` = the one proxy name, which blocks DNS rebinding. | `defaults/main.yml`, `templates/homepage.container.j2` |
+| D3 | Official container runs as root and is usually given the Docker socket. | A Homepage bug = root on the VM (or on every container). | Podman, no socket. Runs as uid 1000 inside an automatic user namespace (an unused host uid, not `admin`), read-only root filesystem, all capabilities dropped, no-new-privileges, config mounted read-only. | `templates/homepage.container.j2` |
+| D4 | Widget credentials in plain config files. | Tokens leak through the repo or a config read. | No secrets in config: values come from `{{HOMEPAGE_VAR_*}}` in a root-only env file. The Proxmox token is created on the host by Ansible and stored only on the VM (never in the repo). | `tasks/main.yml` |
+| D5 | Proxmox stats need the Proxmox API from the servers net, which is otherwise blocked. | A compromised dashboard reaches the host's management API. | One firewall rule: only 10.10.10.14 to 192.168.0.3:8006. Token is read-only (`homepage@pve`, role PVEAuditor, can't start, stop or change anything). | `managed.xml.j2` rule 205 |
+| D6 | Homepage doesn't verify TLS certificates of backends (by design). | MITM between dash and Proxmox could read the read-only token. | Accepted, same as foundation finding 10: path is internal (servers net → OPNsense → host). Revisit when step-ca issues the host a certificate. | follow-up |
+| D7 | The VM listens on 3000 and 22 to the whole servers net. | Lateral movement from another service. | nftables, policy drop: 3000 only from the proxy (10.10.10.1), SSH only from the bastion. | `templates/nftables.conf.j2` |
+| D8 | Password login has no rate limit. | Guessing the password. | Accepted for now: 44-character random password, reachable only from the home LAN/VPN; Keycloak replaces it. | follow-up (SSO) |
+| D9 | The page loads icons (jsDelivr) in the browser and weather (Open-Meteo) on the VM. | Outbound requests reveal that the lab exists. | Accepted: no data is sent beyond icon names and city-level coordinates. | `templates/widgets.yaml.j2` |

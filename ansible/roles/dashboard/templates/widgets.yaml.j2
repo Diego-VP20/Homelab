@@ -1,0 +1,17 @@
+# Managed by Ansible (roles/dashboard). https://gethomepage.dev/widgets/info/
+- greeting:
+    text_size: xl
+    text: Homelab
+- datetime:
+    text_size: l
+    format:
+      dateStyle: full
+      timeStyle: short
+      hourCycle: h23
+- openmeteo:
+    label: Zürich
+    latitude: 47.37
+    longitude: 8.54
+    timezone: {{ timezone }}
+    units: metric
+    cache: 15

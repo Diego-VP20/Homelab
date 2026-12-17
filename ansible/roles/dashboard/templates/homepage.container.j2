@@ -1,0 +1,27 @@
+# Managed by Ansible (roles/dashboard). systemd turns this into homepage.service.
+[Unit]
+Description=Homepage dashboard ({{ dashboard_url }})
+Wants=network-online.target
+After=network-online.target nftables.service
+
+[Container]
+Image={{ dashboard_image }}
+ContainerName=homepage
+# Host network: no podman NAT rules, so nftables above is the only firewall in play.
+Network=host
+UserNS=auto
+User=1000:1000
+ReadOnly=true
+Tmpfs=/app/.next/cache
+NoNewPrivileges=true
+DropCapability=ALL
+Volume=/etc/homepage/config:/app/config:ro
+EnvironmentFile=/etc/homepage/homepage.env
+Environment=HOSTNAME=0.0.0.0 PORT={{ dashboard_port }}
+Environment=HOMEPAGE_ALLOWED_HOSTS={{ dashboard_route }}.{{ domain }}
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=multi-user.target
