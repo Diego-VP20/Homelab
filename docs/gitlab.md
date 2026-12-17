@@ -62,7 +62,7 @@ Both are written but off until their services run:
   `/etc/gitlab-runner/config.toml` (0600). To re-register, delete the runner in
   GitLab (Admin → CI/CD → Runners) and the config file, then deploy.
 - Old images and volumes are pruned weekly (`podman-prune.timer`).
-- It trusts the homelab root CA (installed by `ca_trust`), which signs the proxy's certificates.
+- The proxy serves a public Let's Encrypt certificate, so the runner and its jobs need no extra CA.
 
 ## OpenBao
 

@@ -8,4 +8,3 @@ gitlab_runner_tags: [podman, linux]
 gitlab_runner_job_memory: 3g
 gitlab_runner_job_cpus: "3"
 gitlab_runner_subids: "200000:65536" # /etc/subuid and /etc/subgid range for rootless Podman
-gitlab_runner_ca: /usr/local/share/ca-certificates/homelab-root-ca.crt # installed by ca_trust
