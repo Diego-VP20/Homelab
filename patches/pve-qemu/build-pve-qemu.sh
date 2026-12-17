@@ -41,37 +41,18 @@ echo "::endgroup::"
 
 echo "::group::fetch pve-qemu source $UPSTREAM"
 cd "$WORK"
-# Prefer the matching source package; fall back to the git tag if the version is in the archive.
-if apt-get source "pve-qemu-kvm=$UPSTREAM"; then
-    SRCDIR="$(find . -maxdepth 1 -type d -name 'pve-qemu*' | head -n1)"
-else
-    echo "source $UPSTREAM not in archive; cloning git tag"
-    # Diagnostic: surface WHY the clone fails (stderr is otherwise swallowed by the runner).
-    if ! git clone https://git.proxmox.com/git/pve-qemu.git 2> >(tee /tmp/clone.err >&2); then
-        echo "=== git clone FAILED, captured stderr: ==="
-        cat /tmp/clone.err 2>/dev/null || true
-        echo "=== connectivity probe (HTTPS to git.proxmox.com): ==="
-        curl -sS -o /dev/null -w 'http=%{http_code} time=%{time_total}s\n' --max-time 20 \
-            "https://git.proxmox.com/git/pve-qemu.git/info/refs?service=git-upload-pack" 2>&1 || echo "curl probe failed"
-        exit 3
-    fi
-    SRCDIR="$WORK/pve-qemu"
-    cd "$SRCDIR"
-    # Proxmox's tag scheme isn't fixed, so find the tag that embeds this version
-    # (e.g. pve-qemu-kvm_11.1.3-4, debian/11.1.3-4, v11.1.3-4, 11.1.3-4). Fall back
-    # to the upstream qemu base (11.1.3) if the full debian revision isn't tagged.
-    BASE="${UPSTREAM%-*}"
-    TAG="$(git tag -l | grep -F "$UPSTREAM" | sort -V | tail -n1)"
-    [ -z "$TAG" ] && TAG="$(git tag -l | grep -F "$BASE" | sort -V | tail -n1)"
-    if [ -z "$TAG" ]; then
-        echo "FATAL: no tag matches $UPSTREAM or $BASE. Available tags:"; git tag -l | sort -V | tail -n 40; exit 3
-    fi
-    echo "using tag: $TAG"
-    git checkout "$TAG"
-    git submodule update --init --recursive
-    cd "$WORK"
-fi
+# Proxmox ships no source pkg, and git.proxmox.com isn't reachable from CI runners.
+# Use Proxmox's official GitHub mirror (GitHub->GitHub); its qemu submodule resolves
+# via the relative URL to github.com/proxmox/mirror_qemu, also on GitHub.
+git clone https://github.com/proxmox/pve-qemu.git
+SRCDIR="$WORK/pve-qemu"
 cd "$SRCDIR"
+# Mirror has no per-version tags; master carries the version in debian/changelog.
+HAVE="$(dpkg-parsechangelog -S Version)"
+if [ "$HAVE" != "$UPSTREAM" ]; then
+    echo "FATAL: mirror master is pve-qemu $HAVE, but VERSION pins $UPSTREAM."; exit 3
+fi
+git submodule update --init --recursive
 echo "::endgroup::"
 
 echo "::group::apply homelab patch"
