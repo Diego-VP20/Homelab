@@ -4,6 +4,12 @@ Every service on the servers net gets real TLS certificates automatically over A
 **step-ca** on `ca` (10.10.10.11, VM 111). Built by `tofu/stacks/ca` and `ansible/roles/ca`;
 roots are trusted by `ansible/roles/ca_trust`. Security findings: [security](security.md#step-ca).
 
+**Browser-facing names don't use step-ca.** Everything you open through the reverse proxy
+(`<route>.corp.dvpdev.me`) is served with one public **Let's Encrypt wildcard certificate**
+(`*.corp.dvpdev.me`), validated with DNS-01 at Cloudflare, so personal devices need nothing
+installed and certificate logs show only the wildcard. step-ca is for server-to-server TLS
+(proxy to backends, internal APIs, k3s, mail between servers), and only servers trust its root.
+
 ## For services: how to get a certificate
 
 | What | Value |
@@ -18,8 +24,8 @@ roots are trusted by `ansible/roles/ca_trust`. Security findings: [security](sec
 Rules:
 
 1. Request your **machine name** `<host>.corp.dvpdev.me` (it resolves to your own IP). Never
-   request a proxy route name: those resolve to the proxy (192.168.0.4), and the proxy gets
-   them from step-ca itself. A host must not share its name with a proxy route (both get an
+   request a proxy route name: those resolve to the proxy (192.168.0.4), which covers them
+   with its Let's Encrypt wildcard. A host must not share its name with a proxy route (both get an
    A record in Unbound).
 2. Let 10.10.10.11 reach the challenge port (80 or 443) through your host firewall.
 3. Trust nothing extra: the system bundle already holds the root (role `ca_trust`, in the
@@ -89,6 +95,9 @@ there are two roots, both distributed:
 
 ## Trusting the root on your devices
 
+Not needed for anything behind the proxy. Only for talking to a service directly with a
+step-ca certificate (e.g. an internal API over the VPN).
+
 The PEM is in `ansible/group_vars/all/pki.yml`. Check the fingerprint before trusting it:
 SHA-256 `C2:C3:6B:AB:7D:D1:43:47:18:5D:5C:D7:C4:E5:5D:DF:D3:E9:64:14:4B:62:E4:58:A9:12:3C:83:CC:97:F6:D7`.
 
@@ -102,6 +111,19 @@ awk '/BEGIN CERT/{p=1} p{sub(/^ +/,""); print} /END CERT/{exit}' ansible/group_v
 # Windows (current user), with the PEM saved as homelab-root-ca.crt. Firefox uses it too (enterprise roots are on by default on Windows).
 Import-Certificate -FilePath homelab-root-ca.crt -CertStoreLocation Cert:\CurrentUser\Root
 ```
+
+## Let's Encrypt on the proxy
+
+- `roles/opnsense/templates/homelab-acme.global.j2` sets Caddy's issuer to Let's Encrypt with the
+  Cloudflare DNS challenge (`cert_issuer acme`, `dns cloudflare`, resolvers 1.1.1.1). The file is
+  root-only (0600) and its task never logs or diffs the token.
+- Token: `CLOUDFLARE_DNS_API_TOKEN` in `secrets.sops.yaml`, a Cloudflare API token with only
+  Zone → DNS → Edit on `dvpdev.me`. **It expires 2027-12-16**: before then, create a new one the
+  same way, `sops set` it and redeploy the firewall from main.
+- Limits that matter: 5 identical certificates per week (only by rebuilding the firewall over
+  and over) and 5 failed validations per name per hour. One wildcard renewed by Caddy stays far
+  below them.
+- A route name must be one label (`grafana`, not `a.b`) to be covered by the wildcard.
 
 ## How it is managed
 

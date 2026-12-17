@@ -1,4 +1,4 @@
 # Managed by Ansible (roles/opnsense), imported into the global block of OPNsense's Caddyfile.
-# Certificates for the proxied names come from step-ca over ACME (docs/pki.md).
-acme_ca {{ homelab_acme_directory }}
-acme_ca_root /usr/local/etc/caddy/homelab-root-ca.crt
+# The proxied names share one Let's Encrypt wildcard certificate (*.{{ domain }}), validated with
+# DNS-01 at Cloudflare; the issuer and its API token are in homelab-acme.global (mode 0600).
+# Backends are verified against the step-ca root (docs/pki.md).

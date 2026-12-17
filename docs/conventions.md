@@ -86,7 +86,8 @@ The home router can't route to 10.10.10.0/24, so home devices only ever talk to 
 - Inside `servers` and over the admin VPN the same names resolve to 192.168.0.4 too (the
   firewall answers on all its addresses); once dc01 exists it serves them from AD DNS.
 - The proxy (Caddy on OPNsense) terminates TLS and forwards to the backend. Certificates come
-  from step-ca over ACME; services that need their own certificate follow [pki](pki.md).
+  from Let's Encrypt (one wildcard, Cloudflare DNS-01), so devices need nothing installed.
+  Services that need their own certificate get it from step-ca, see [pki](pki.md).
 - A service adds its route to `ansible/group_vars/all/proxy.yml`. The OPNsense role turns
   that list into Caddy sites and DNS records. Details: [opnsense](opnsense.md#reverse-proxy-how-a-service-registers).
 - Admin access (SSH, Ansible, RDP) goes through WireGuard on OPNsense, never through the proxy.

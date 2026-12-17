@@ -85,8 +85,10 @@ Notes for services:
   in `hosts.yml`) as server name; see [pki](pki.md).
 - The proxy talks to backends from 10.10.10.1. Services that need the client's address get it
   from `X-Forwarded-For` (trust 10.10.10.1 only).
-- Certificates: Caddy gets them from step-ca over ACME (`templates/homelab.global.j2`:
-  `acme_ca` + `acme_ca_root`). Devices trust the homelab root ([pki](pki.md#trusting-the-root-on-your-devices)).
+- Certificates: one Let's Encrypt wildcard `*.corp.dvpdev.me` via Cloudflare DNS-01
+  (`templates/homelab-acme.global.j2`), so devices trust it out of the box. All routes are
+  host matchers inside that one site (`templates/homelab.conf.j2`); unknown names are dropped.
+  Details: [pki](pki.md#lets-encrypt-on-the-proxy).
 - Anything that isn't HTTP(S) (SSH, RDP, databases) goes over the admin VPN, not the proxy.
 
 ## DNS

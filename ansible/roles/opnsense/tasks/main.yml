@@ -67,7 +67,14 @@
   when: plugins is changed
   notify: [reload opnsense, reload caddy]
 
-- name: Root CA for step-ca's ACME API and HTTPS backends (docs/pki.md)
+- name: Cloudflare DNS token is loaded (CLOUDFLARE_DNS_API_TOKEN in secrets.sops.yaml)
+  ansible.builtin.assert:
+    that: opnsense_cloudflare_dns_token | length > 20
+    fail_msg: Run through scripts/with-secrets; the token is needed for the proxy's certificates.
+    quiet: true
+  no_log: true
+
+- name: Root CA for verifying HTTPS backends (docs/pki.md)
   ansible.builtin.copy:
     dest: /usr/local/etc/caddy/homelab-root-ca.crt
     content: "{{ homelab_ca_roots['homelab-root-ca'] }}"
@@ -80,4 +87,13 @@
     dest: /usr/local/etc/caddy/caddy.d/{{ item }}
     mode: "0644"
   loop: [homelab.global, homelab.conf]
+  notify: reload caddy
+
+- name: Let's Encrypt issuer with the Cloudflare DNS token (never shown, even with --diff)
+  ansible.builtin.template:
+    src: homelab-acme.global.j2
+    dest: /usr/local/etc/caddy/caddy.d/homelab-acme.global
+    mode: "0600"
+  no_log: true
+  diff: false
   notify: reload caddy
