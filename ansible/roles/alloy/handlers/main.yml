@@ -1,0 +1,9 @@
+- name: restart alloy
+  ansible.builtin.systemd_service:
+    name: alloy
+    state: restarted
+
+- name: reload alloy
+  ansible.builtin.systemd_service:
+    name: alloy
+    state: reloaded

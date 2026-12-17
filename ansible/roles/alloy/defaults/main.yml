@@ -1,0 +1,2 @@
+# Where every host pushes metrics and logs: the push-only receivers on mon (docs/monitoring.md).
+alloy_mon: "{{ homelab_hosts.mon.ip }}"
