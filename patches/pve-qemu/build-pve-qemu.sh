@@ -49,8 +49,17 @@ else
     git clone https://git.proxmox.com/git/pve-qemu.git
     SRCDIR="$WORK/pve-qemu"
     cd "$SRCDIR"
-    git checkout "pve-qemu-kvm/$UPSTREAM" 2>/dev/null || git checkout "v$UPSTREAM" 2>/dev/null || {
-        echo "FATAL: cannot find tag for $UPSTREAM"; exit 3; }
+    # Proxmox's tag scheme isn't fixed, so find the tag that embeds this version
+    # (e.g. pve-qemu-kvm_11.1.3-4, debian/11.1.3-4, v11.1.3-4, 11.1.3-4). Fall back
+    # to the upstream qemu base (11.1.3) if the full debian revision isn't tagged.
+    BASE="${UPSTREAM%-*}"
+    TAG="$(git tag -l | grep -F "$UPSTREAM" | sort -V | tail -n1)"
+    [ -z "$TAG" ] && TAG="$(git tag -l | grep -F "$BASE" | sort -V | tail -n1)"
+    if [ -z "$TAG" ]; then
+        echo "FATAL: no tag matches $UPSTREAM or $BASE. Available tags:"; git tag -l | sort -V | tail -n 40; exit 3
+    fi
+    echo "using tag: $TAG"
+    git checkout "$TAG"
     git submodule update --init --recursive
     cd "$WORK"
 fi
