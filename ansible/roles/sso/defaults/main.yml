@@ -1,0 +1,54 @@
+# Keycloak, from the signed release tarball. Update: new version + sha256 of
+# keycloak-<ver>.tar.gz after checking its .asc against the Keycloak release key
+# (fingerprint 861A B50E 8CC6 611F B6BC 01A6 B8F1 2EA2 6FD6 EEBA, listed on keycloak.org/keys).
+# Read the release notes first: Keycloak ships security fixes in most patch releases.
+sso_version: 26.8.3
+sso_sha256: 93c1f35fe34d210332c54f16ce7feb6e01b4da456baa5d6700d18125b98e2641
+sso_home: /opt/keycloak/keycloak-{{ sso_version }}
+
+# keycloak-config-cli applies roles/sso/templates/realm-*.json.j2 (realms as code).
+# Pick the jar built for the closest Keycloak version; sha256 from the release's .sha256 file.
+sso_config_cli_url: https://github.com/adorsys/keycloak-config-cli/releases/download/v6.6.0/keycloak-config-cli-26.8.1.jar
+sso_config_cli_sha256: 41fc3a12de28279a0eb4ac9b100ef3df80b0e772d9843bfa87877ef929d3593d
+
+sso_hostname: https://sso.{{ domain }}
+sso_proxy_ip: "{{ homelab_hosts.opnsense.ip }}"
+
+# Features nobody here uses, switched off to shrink the attack surface (most 26.x CVEs sit in
+# them). Names: https://www.keycloak.org/server/features
+sso_features_disabled:
+  - authorization
+  - admin-fine-grained-authz # v2 needs authorization
+  - token-exchange-standard
+  - impersonation
+  - ciba
+  - device-flow
+  - kerberos
+  - organization
+  - scim-api
+  - jwt-authorization-grant
+  - client-auth-federated
+  - kubernetes-service-accounts
+  - par
+  - dpop
+  - step-up-authentication-saml
+  - twitter-broker
+  - workflows
+  - client-secret-rotation
+  - update-email
+
+# Who may reach the VM (nftables) besides the proxy on 8080. Outbound is open.
+sso_ssh_sources: [10.10.10.13] # bastion only (docs/bastion.md)
+
+# Active Directory (dc01). Set sso_ldap_enabled: false to run Keycloak before dc01 exists.
+sso_ldap_enabled: true
+sso_ldap_url: ldaps://dc01.{{ domain }}:636
+sso_ldap_bind_dn: svc-keycloak@{{ domain }}
+sso_ldap_users_dn: OU=Users,OU=Homelab,DC=corp,DC=dvpdev,DC=me
+sso_ldap_groups_dn: OU=Groups,OU=Homelab,DC=corp,DC=dvpdev,DC=me
+sso_ldap_users_group_dn: CN=hl-users,OU=Groups,OU=Homelab,DC=corp,DC=dvpdev,DC=me
+# AD CS root that signed dc01's LDAPS certificate (exported by the dc01 role).
+sso_ldap_ca_pem: "{{ lookup('file', playbook_dir ~ '/files/pki/ad-root-ca.crt') }}"
+
+# Human admin of the master realm (admin console). TOTP is set up at first login.
+sso_admin_user: d-admin

@@ -16,6 +16,7 @@ all:
       # through the bastion (group_vars/debian.yml)
       hosts:
         ca:
+        keycloak:
       children:
         bastions:
           hosts:
