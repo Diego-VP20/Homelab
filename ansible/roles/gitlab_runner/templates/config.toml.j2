@@ -6,7 +6,6 @@ check_interval = 0
   name = "{{ inventory_hostname }}"
   url = "{{ gitlab_runner_url }}"
   token = "{{ runner_token }}"
-  tls-ca-file = "{{ gitlab_runner_ca }}"
   executor = "docker"
   [runners.docker]
     # gitlab-runner's own rootless Podman: a job escaping its container is still an
