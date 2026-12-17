@@ -1,0 +1,5 @@
+# A restart seals OpenBao; the role flushes handlers before its unseal step.
+- name: restart openbao
+  ansible.builtin.systemd_service:
+    name: openbao
+    state: restarted

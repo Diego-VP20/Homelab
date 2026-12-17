@@ -1,0 +1,24 @@
+# Managed by Ansible (roles/openbao). Edits here are overwritten.
+ui           = true
+api_addr     = "https://{{ openbao_fqdn }}:8200"
+cluster_addr = "https://{{ openbao_ip }}:8201"
+
+storage "raft" {
+  path    = "/opt/openbao/data"
+  node_id = "{{ inventory_hostname }}"
+}
+
+listener "tcp" {
+  address         = "0.0.0.0:8200"
+  cluster_address = "{{ openbao_ip }}:8201"
+  tls_cert_file   = "/opt/openbao/tls/{{ inventory_hostname }}.crt"
+  tls_key_file    = "/opt/openbao/tls/{{ inventory_hostname }}.key"
+  tls_min_version = "tls12"
+}
+
+# Every request and response (secrets HMAC'd), rotated daily by logrotate (SIGHUP reopens).
+audit "file" "file" {
+  options {
+    file_path = "/var/log/openbao/audit.log"
+  }
+}
