@@ -57,6 +57,22 @@ resource "proxmox_virtual_environment_vm" "this" {
     ssd          = true
   }
 
+  # Optional data disk (hosts.yml `data_disk_gb`), so service data never shares the OS disk.
+  # In the guest: /dev/disk/by-id/scsi-0QEMU_QEMU_HARDDISK_drive-scsi1 (roles/data_disk).
+  # ponytail: it lives and dies with the VM; detach it in Proxmox before a destroy you want to survive.
+  dynamic "disk" {
+    for_each = try(each.value.data_disk_gb, 0) > 0 ? [each.value.data_disk_gb] : []
+    content {
+      datastore_id = var.datastore_id
+      interface    = "scsi1"
+      size         = disk.value
+      file_format  = "raw"
+      discard      = "on"
+      iothread     = true
+      ssd          = true
+    }
+  }
+
   network_device {
     bridge   = each.value.net.bridge
     model    = "virtio"
@@ -103,4 +119,8 @@ resource "proxmox_virtual_environment_vm" "this" {
 
 output "ips" {
   value = { for name, h in local.hosts : name => h.ip }
+}
+
+output "vmids" {
+  value = { for name, vm in proxmox_virtual_environment_vm.this : name => vm.vm_id }
 }
