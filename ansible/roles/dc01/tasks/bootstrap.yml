@@ -1,0 +1,57 @@
+# First boot, run on the Proxmox host as root. The VM (tofu/stacks/dc01) exists, stopped,
+# with an empty disk and the Windows CD. We add the VirtIO and answer-file CDs, boot the
+# unattended install and wait for WinRM, then remove both (the answer file holds the Administrator
+# password). Re-running after a failure reinstalls (the answer file wipes the disk); the
+# marker file in /var/lib/homelab is what makes this run only once.
+- name: Answer-file CD and first boot
+  delegate_to: pve
+  vars:
+    dir: /root/dc01-bootstrap
+    iso: /var/lib/vz/template/iso/dc01-unattend.iso
+    vm: "{{ dc01.vmid }}"
+  block:
+    - name: Folder (contains secrets until the end)
+      ansible.builtin.file:
+        path: "{{ dir }}"
+        state: directory
+        mode: "0700"
+
+    - name: Answer file and first-logon script
+      ansible.builtin.template:
+        src: "{{ item }}.j2"
+        dest: "{{ dir }}/{{ item }}"
+        mode: "0600"
+      loop: [autounattend.xml, bootstrap.ps1]
+      no_log: true
+
+    - name: Answer-file CD in, boot
+      ansible.builtin.shell: |
+        set -e
+        genisoimage -quiet -J -r -o {{ iso }} {{ dir }}
+        chmod 600 {{ iso }}
+        rm -rf {{ dir }}
+        qm stop {{ vm }} >/dev/null 2>&1 || true
+        # CD first, so a re-run reinstalls even over an existing system. Later reboots of the
+        # install time out at the "press any key" prompt and fall through to the disk.
+        qm set {{ vm }} --ide0 local:iso/{{ windows_isos.virtio.url | basename }},media=cdrom \
+          --ide3 local:iso/dc01-unattend.iso,media=cdrom --boot 'order=ide2;scsi0' >/dev/null
+        qm start {{ vm }}
+        # The Windows CD waits a few seconds for "press any key" under UEFI. Press it during
+        # the first 8 s only: later, Enter would hit Setup's Cancel button.
+        for i in $(seq 16); do sleep 0.5; qm sendkey {{ vm }} ret; done
+
+- name: Wait for WinRM over HTTPS (install + first logon, up to 45 min)
+  ansible.builtin.wait_for:
+    host: "{{ dc01.ip }}"
+    port: 5986
+    timeout: 2700
+  delegate_to: localhost
+
+- name: Remove the VirtIO and answer-file CDs, mark as bootstrapped
+  ansible.builtin.shell: |
+    set -e
+    qm set {{ dc01.vmid }} --delete ide0,ide3 --boot 'order=scsi0;ide2' >/dev/null
+    rm -f /var/lib/vz/template/iso/dc01-unattend.iso
+    mkdir -p /var/lib/homelab
+    touch /var/lib/homelab/dc01-{{ dc01.vmid }}.bootstrapped
+  delegate_to: pve

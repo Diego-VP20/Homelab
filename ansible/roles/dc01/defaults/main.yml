@@ -1,0 +1,54 @@
+# dc01: forest root DC for corp.dvpdev.me with DNS and an enterprise root CA. See docs/dc01.md.
+dc01: "{{ homelab_hosts.dc01 }}"
+dc01_netbios: CORP
+dc01_base_dn: DC=corp,DC=dvpdev,DC=me
+dc01_ou: OU=Homelab,{{ dc01_base_dn }}
+
+# Passwords from secrets.sops.yaml (scripts/with-secrets exports them).
+# The built-in Administrator becomes the domain's break-glass account after promotion.
+dc01_admin_password: "{{ lookup('env', 'DC01_ADMIN_PASSWORD') }}"
+dc01_dsrm_password: "{{ lookup('env', 'DC01_DSRM_PASSWORD') }}"
+# Optional product key (never in the repo): ~/homelab/.secrets/windows-server.key.
+# Without one, or if it doesn't fit, the server stays on the evaluation licence.
+dc01_product_key: "{{ lookup('file', lookup('env', 'HOME') ~ '/homelab/.secrets/windows-server.key', errors='ignore') | default('', true) | trim }}"
+
+# Only the admin VPN may use WinRM (Ansible) on dc01.
+dc01_winrm_sources: 10.99.0.0/24
+
+# NTP for the PDC emulator (the forest's time source).
+dc01_ntp: 0.ch.pool.ntp.org,0x8 1.ch.pool.ntp.org,0x8 time.cloudflare.com,0x8
+
+# Enterprise root CA.
+dc01_ca_name: dvpdev Homelab AD Root CA
+# Templates the CA issues; everything else installed by default is unpublished (ESC1/ESC15/ESC17).
+# KerberosAuthentication: DC certificate (LDAPS, WinRM, smart-card/PKINIT), subject from AD.
+# Machine: domain computers, subject from AD.
+dc01_ca_templates: [KerberosAuthentication, Machine]
+
+# OUs, groups and accounts. Passwords come from SOPS keys named in `password_env`.
+dc01_ous: [Users, Groups, Service Accounts, Servers, Workstations]
+dc01_groups:
+  - name: hl-users # may sign in through Keycloak
+    members: [d, hl-admins]
+  - name: hl-admins # homelab admins (forced TOTP in Keycloak)
+    members: [d]
+  - name: Mail Users # only members get a mailbox / may authenticate on mail
+    members: [d, svc-gitlab, svc-grafana, svc-nextcloud]
+  - name: hl-svc-accounts # no interactive, RDP, batch or service logon on dc01
+    members: [svc-keycloak, svc-mail, svc-gitlab, svc-grafana, svc-nextcloud]
+dc01_users:
+  - name: d # D.'s everyday account (no admin rights). Keycloak needs mail, givenName and sn.
+    ou: Users
+    password_env: DC01_D_PASSWORD
+    firstname: Diego
+    surname: Owner # placeholder, change to the real surname
+    email: d@corp.dvpdev.me
+  - name: d.admin # D.'s domain admin, for administration only
+    ou: Users
+    password_env: DC01_D_ADMIN_PASSWORD
+    groups: [Domain Admins, Protected Users]
+  - { name: svc-keycloak, ou: Service Accounts, password_env: SSO_LDAP_BIND_PASSWORD, service: true }
+  - { name: svc-mail, ou: Service Accounts, password_env: MAIL_LDAP_BIND_PASSWORD, service: true }
+  - { name: svc-gitlab, ou: Service Accounts, password_env: GITLAB_SMTP_PASSWORD, service: true }
+  - { name: svc-grafana, ou: Service Accounts, password_env: GRAFANA_SMTP_PASSWORD, service: true }
+  - { name: svc-nextcloud, ou: Service Accounts, password_env: NEXTCLOUD_SMTP_PASSWORD, service: true }

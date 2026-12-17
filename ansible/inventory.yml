@@ -20,3 +20,6 @@ all:
         bastions:
           hosts:
             bastion:
+    windows: # WinRM over HTTPS, reached over the admin WireGuard on OPNsense
+      hosts:
+        dc01:
