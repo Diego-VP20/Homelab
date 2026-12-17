@@ -1,5 +1,5 @@
 # The bastion itself: direct, over the shared connection that `make bastion` opens.
 ansible_ssh_common_args: -o StrictHostKeyChecking=accept-new
 ansible_ssh_args: >-
-  -C -o ControlMaster=auto -o ControlPersist=1h -o BatchMode=yes
+  -C -o ControlMaster=auto -o ControlPersist=1h -o BatchMode=yes -o ServerAliveInterval=15
   -o ControlPath=~/.ssh/homelab-bastion.sock
