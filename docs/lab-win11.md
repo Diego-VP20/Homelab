@@ -19,12 +19,17 @@ internet access, walled off from everything else.
    tablet, no guest agent.
 2. `roles/lab_win11` (Ansible, root SSH on the host) does what the API token can't:
    - sets the QEMU `args` (`lab_win11_args`): hypervisor CPUID bit off, KVM signature off,
-     Dell BIOS/board/chassis/CPU/RAM SMBIOS, ACPI OEM ID `DELL`/`CBX3`, disk model, serial
-     and firmware, Dell NIC subsystem ID; and turns off `vmgenid`;
+     Dell BIOS/board/CPU/RAM SMBIOS, ACPI OEM ID `DELL`/`CBX3`, disk model, serial and
+     firmware, Dell NIC subsystem ID, S3/S4 sleep states; and turns off `vmgenid`;
+   - loads extra firmware tables a real Dell has and QEMU lacks: `files/smbios_extra.py`
+     (tower chassis, CPU caches, ports and internal connectors, PCIe slots, memory mapping,
+     OEM strings, CPU fan, voltage and temperature probes; over 40 SMBIOS tables in total)
+     and `files/ssdt-thermal.asl` (an ACPI thermal zone reporting 41.5 °C);
    - on the first run, installs Windows unattended from D.'s ISO plus an answer-file CD
      (`templates/autounattend.xml.j2`, `firstlogon.ps1.j2`): local account, static IP,
-     RDP + OpenSSH limited to the VPN, D.'s key (upgrades Pro to Enterprise and activates),
-     then powers off. Ansible removes the CDs, deletes the answer file, takes the
+     RDP + OpenSSH limited to the VPN, no sleep, D.'s key (upgrades Pro to Enterprise and
+     activates), a startup task that removes the leftover "QEMU DVD-ROM" devices once the
+     CDs are gone, then powers off. Ansible removes the CDs, deletes the answer file, takes the
      `clean-install` snapshot and starts the VM.
 
 ```bash
@@ -43,23 +48,33 @@ the play again.
 
 **Changing the identity** (`hosts.yml` → `identity`): re-run the play. The VM gets the new
 args on its next cold start (the handler shuts it down cleanly and starts it). Windows may
-then see new hardware and ask to re-activate.
+then see new hardware and ask to re-activate. A running program (or a "save your work?"
+prompt) can block the clean shutdown; then the handler fails after 5 minutes: close it and
+run `qm shutdown 620 && qm start 620` on the host.
 
 ## What is still detectable
 
-Checked from inside Windows after the install (WMI/PnP, 2026-12-17). Windows reports a Dell
-Precision 7920 Tower with `HypervisorPresent=False`, Dell BIOS 2.38.0 and board 060K5C, the
-Xeon Gold 6128, Samsung RDIMM and SSD with their part numbers and serials, an Intel 82574L
-NIC with the Dell MAC, Secure Boot on and no VirtIO/QEMU drivers or services. No VBS
-(Windows didn't enable it). Still visible, none fixable without patching QEMU/OVMF or
-passing through real hardware:
+Checked on 2026-12-17 with WMI/PnP queries, [pafish](https://github.com/a0rtega/pafish) 0.6
+and [al-khaser](https://github.com/ayoubfaouzi/al-khaser) 1.1.0 (run in the logged-in desktop
+session, then deleted with their Defender exception).
+
+Windows reports a Dell Precision 7920 Tower (chassis type Tower) with `HypervisorPresent=False`,
+Dell BIOS 2.38.0 and board 060K5C, the Xeon Gold 6128 with its caches, a Samsung RDIMM and SSD
+with part numbers and serials, an Intel 82574L NIC with a Dell MAC, a CPU fan, probes and a
+thermal zone, hibernate, Secure Boot and no VirtIO/QEMU drivers, services or devices.
+
+- **pafish**: everything passes except "rdtsc forcing VM exit" (and the mouse/dialog tests,
+  which only fail because nobody was at the desk).
+- **al-khaser**: went from 25 hits on the plain install to 5 VM-related ones, plus the
+  no-mouse/no-input checks and "Hyper-V global objects" (present on every Windows 11).
+
+What remains, none fixable without patching QEMU/OVMF/KVM or passing through real hardware:
 
 | Signal | Why |
 | --- | --- |
 | Timing (RDTSC around CPUID, VM exits) and 6 cores without Hyper-Threading | KVM traps CPUID; a timing check sees the extra cost. Needs a patched host kernel. |
 | PCI IDs of the display (`1234:1111`, subsystem `1af4`, "Microsoft Basic Display Adapter") and the PCIe root ports/bridges (`1b36:000c`, `1b36:0001`, Red Hat) | Proxmox's q35 layout and QEMU's emulated VGA. A passed-through GPU would hide the display. |
+| ACPI: a WAET table and QEMU's creator ID/device names (`BXPC`, `QEMU0002`) | Built into QEMU's ACPI tables; only the OEM IDs can be set. |
 | TPM manufacturer "IBM" (`swtpm`) | Hard-coded in libtpms. Real Dells have Infineon/Nuvoton/STM chips. |
-| SMBIOS chassis type 1 "Other" (a tower is 7) and missing OEM tables | QEMU can't set the type 3 chassis type; it also lacks many tables a real Dell has. |
 | Boot splash, OVMF/EDK II strings in the firmware | Proxmox boot logo and the generic OVMF build. |
-| ACPI device names (`QEMU0002`, fw_cfg) and missing sensors (0 thermal zones, 0 fans in WMI) | QEMU's ACPI tables; WMI thermal queries come back empty. |
 | Fresh-install traits (no browser history, few programs, short uptime) | Use it like a normal PC; that is the part no hypervisor can fake. |
