@@ -12,6 +12,12 @@ from Active Directory on dc01 (read-only). VM 112 `keycloak` (10.10.10.12), buil
 | Admin console | `https://sso.corp.dvpdev.me/admin/` **over the admin VPN only** |
 | Admin login | `d-admin`, password `SSO_ADMIN_PASSWORD` in `secrets.sops.yaml`, TOTP set up at first login |
 
+The proxy recognises the admin VPN by source address. `sso.corp.dvpdev.me` resolves to
+192.168.0.4, which home machines reach over the LAN rather than the tunnel, so the admin
+console answers 404 there. With WireGuard up, point the name at the firewall's tunnel address
+for admin work, e.g. a hosts-file line `10.99.0.1 sso.corp.dvpdev.me` (Windows:
+`C:\Windows\System32\drivers\etc\hosts`), and remove it afterwards.
+
 ## Adding an app (OIDC client)
 
 1. Add an entry to `ansible/group_vars/all/sso.yml`:
