@@ -158,6 +158,7 @@
 {{ rule(202, 'lan', 'pass', 'Servers: reverse proxy (https)', 'lan', '(self)', 'TCP', '443') }}
 {{ rule(203, 'lan', 'pass', 'Servers: ping the firewall', 'lan', '(self)', 'ICMP') }}
 {% if 'mon' in homelab_hosts %}{# monitoring (docs/monitoring.md): mon pulls what can't push #}
+{{ rule(205, 'lan', 'pass', 'Servers: dashboard reads the Proxmox API (read-only token)', homelab_hosts.dash.ip, hostvars['pve'].ansible_host, 'TCP', '8006') }}
 {{ rule(207, 'lan', 'pass', 'Monitoring: mon scrapes node_exporter on the firewall', homelab_hosts.mon.ip, '(self)', 'TCP', '9100') }}
 {{ rule(208, 'lan', 'pass', 'Monitoring: mon reads the Proxmox API (read-only token)', homelab_hosts.mon.ip, hostvars['pve'].ansible_host, 'TCP', '8006') }}
 {{ rule(209, 'lan', 'pass', 'Monitoring: mon reads iLO over Redfish (read-only account)', homelab_hosts.mon.ip, opnsense_ilo_ip, 'TCP', '443') }}
