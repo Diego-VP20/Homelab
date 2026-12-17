@@ -1,0 +1,8 @@
+# Ansible collections for the Windows hosts (dc01). Installed by `make deps`.
+collections:
+  - name: ansible.windows
+    version: ">=3.0.0,<4.0.0"
+  - name: microsoft.ad
+    version: ">=1.8.0,<2.0.0"
+  - name: community.windows
+    version: ">=3.0.0,<4.0.0"
