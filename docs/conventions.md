@@ -65,6 +65,7 @@ points (disks are thin on ZFS). Keep 250 to 300 GB of the SSD actually free.
 | k3s01, k3s02 | 10.10.10.50, .51 | 150, 151 | Debian | k3s |
 | win11 | 10.10.10.60 | 160 | Windows 11 Ent. | optional domain-joined client |
 | lab-win11 | 10.66.0.20 | 620 | Windows 11 Ent. | stealth Windows 11 VM (internet only) |
+| lab-debian | 10.66.0.30 | 630 | Debian | VM to tinker with (internet only, [lab-debian](lab-debian.md)) |
 
 ## Names and DNS
 
