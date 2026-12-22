@@ -11,20 +11,24 @@ home LAN 192.168.0.0/24 ── vtnet0 WAN 192.168.0.4 ─┐
                                                    │ OPNsense
 servers 10.10.10.0/24 (vmbr1) ── vtnet1 10.10.10.1 ┤ (default gw 192.168.0.1)
 lab 10.66.0.0/24 (vmbr2) ─────── vtnet2 10.66.0.1  ┤
+dev 10.20.0.0/24 (vmbr3) ─────── vtnet3 10.20.0.1  ┤
 admin VPN 10.99.0.0/24 ───────── wg0 10.99.0.1     ┘
 ```
 
 | From → to | Allowed |
 | --- | --- |
 | home LAN → firewall | reverse proxy 80/443, DNS 53, WireGuard 51820/udp, ping; SSH 22 and web UI 8443 (management) |
-| home LAN → servers, lab | nothing (only through the proxy or the VPN) |
+| home LAN → servers, lab, dev | nothing (only through the proxy or the VPN) |
 | servers → firewall | DNS, proxy, ping |
 | servers → internet | yes (NAT on 192.168.0.4) |
-| servers → home LAN, lab, VPN | blocked and logged |
+| servers → home LAN, lab, dev, VPN | blocked and logged |
 | lab → firewall | DNS only |
 | lab → internet | yes (NAT on 192.168.0.4) |
 | lab → home LAN, servers, VPN | blocked and logged |
-| admin VPN → servers, lab, firewall | yes (SSH into servers only via the [bastion](bastion.md)) |
+| dev → firewall | DNS, proxy, ping |
+| dev → internet | yes (NAT on 192.168.0.4) |
+| dev → home LAN, servers, lab, VPN | blocked and logged |
+| admin VPN → servers, lab, dev, firewall | yes (SSH into servers only via the [bastion](bastion.md)) |
 
 No DHCP anywhere: every machine has a static address (cloud-init). No IPv6.
 

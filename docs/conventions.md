@@ -29,9 +29,10 @@ overwrite each other's state. Only one person or thread applies a given stack at
 | `lan` | vmbr0 (eno1) | 192.168.0.0/24 | 192.168.0.1 | Home LAN. Only the host, iLO and OPNsense's WAN leg. |
 | `servers` | vmbr1 (no uplink, no host IP) | 10.10.10.0/24 | 10.10.10.1 (OPNsense; forwards `corp.dvpdev.me` to dc01). Windows members: 10.10.10.10 | All services. |
 | `lab` | vmbr2 (no uplink, no host IP) | 10.66.0.0/24 | 10.66.0.1 (OPNsense) | Isolated stealth Windows 11 VM. Internet only, never to `lan` or `servers`. |
+| `dev` | vmbr3 (no uplink, no host IP) | 10.20.0.0/24 | 10.20.0.1 (OPNsense) | D.'s work machine. Internet and the reverse proxy, never `lan`, `servers` or `lab`. |
 | admin VPN | WireGuard on OPNsense | 10.99.0.0/24 | | D.'s devices, to reach `servers` for SSH/Ansible. |
 
-The Proxmox host has no address on vmbr1/vmbr2, so nothing on those nets can reach the host.
+The Proxmox host has no address on vmbr1/vmbr2/vmbr3, so nothing on those nets can reach the host.
 k3s keeps its default pod/service CIDRs (10.42.0.0/16, 10.43.0.0/16), which don't overlap.
 
 Home LAN statics (192.168.0.2 to .31): .1 router, .2 iLO, .3 Proxmox, .4 OPNsense WAN, the rest free.
@@ -39,6 +40,7 @@ Home LAN statics (192.168.0.2 to .31): .1 router, .2 iLO, .3 Proxmox, .4 OPNsens
 ### VMIDs
 
 - `servers`: VMID = 100 + last octet (10.10.10.10 is VMID 110).
+- `dev`: VMID = 200 + last octet (10.20.0.10 is VMID 210).
 - `lab`: VMID = 600 + last octet (10.66.0.20 is VMID 620).
 - 9000 to 9099: templates (Windows). 9900 to 9999: throwaway tests, never committed.
 
@@ -49,7 +51,7 @@ points (disks are thin on ZFS). Keep 250 to 300 GB of the SSD actually free.
 
 | Host | IP | VMID | OS | Service |
 | --- | --- | --- | --- | --- |
-| opnsense | 10.10.10.1, 10.66.0.1, 192.168.0.4 | 101 | OPNsense | firewall, router, reverse proxy, WireGuard |
+| opnsense | 10.10.10.1, 10.66.0.1, 10.20.0.1, 192.168.0.4 | 101 | OPNsense | firewall, router, reverse proxy, WireGuard |
 | dc01 | 10.10.10.10 | 110 | Windows Server Core | AD DS, DNS, AD CS |
 | ca | 10.10.10.11 | 111 | Debian | step-ca |
 | keycloak | 10.10.10.12 | 112 | Debian | Keycloak (served as `sso`, see [sso](sso.md)) |
@@ -65,7 +67,7 @@ points (disks are thin on ZFS). Keep 250 to 300 GB of the SSD actually free.
 | k3s01, k3s02 | 10.10.10.50, .51 | 150, 151 | Debian | k3s |
 | win11 | 10.10.10.60 | 160 | Windows 11 Ent. | optional domain-joined client |
 | lab-win11 | 10.66.0.20 | 620 | Windows 11 Ent. | stealth Windows 11 VM (internet only) |
-| lab-debian | 10.66.0.30 | 630 | Debian | VM to tinker with (internet only, [lab-debian](lab-debian.md)) |
+| dev | 10.20.0.10 | 210 | Ubuntu 26.04 | D.'s work machine ([dev](dev.md)) |
 
 ## Names and DNS
 
@@ -113,8 +115,8 @@ The home router can't route to 10.10.10.0/24, so home devices only ever talk to 
 
 ## VM and container templates
 
-- **Debian 13 VMs**: no template VM. `tofu/stacks/base` downloads the pinned, checksummed
-  Debian cloud image, and `modules/debian-vms` imports it per VM with cloud-init (static IP,
+- **Debian 13 and Ubuntu 26.04 VMs** (`os` in `hosts.yml`): no template VM. `tofu/stacks/base` downloads the pinned, checksummed
+  cloud image, and `modules/debian-vms` imports it per VM with cloud-init (static IP,
   user `admin` with D.'s SSH key, no password). Defaults: q35, UEFI + Secure Boot, CPU type
   `host`, virtio-scsi-single with discard, NIC firewall on, guest agent. Ansible's
   `debian_base` then installs the guest agent and automatic security updates, and locks SSH

@@ -3,7 +3,7 @@
   files/merge_config.py (ansible="replace" = ours, everything else is kept). Changes made
   in the web UI to these parts are overwritten on the next deploy.
   Interfaces: wan = vtnet0 (home LAN), lan = vtnet1 (servers), opt1 = vtnet2 (lab),
-  opt2 = wg0 (admin WireGuard).
+  opt2 = wg0 (admin WireGuard), opt3 = vtnet3 (dev).
 #}
 {% set nets = homelab_networks %}
 {% set wan_prefix = nets.lan.cidr.split('/')[1] %}
@@ -102,6 +102,14 @@
       <descr>WGADMIN</descr>
       <spoofmac/>
     </opt2>
+    <opt3 ansible="replace">
+      <enable>1</enable>
+      <if>vtnet3</if>
+      <descr>DEV</descr>
+      <spoofmac/>
+      <ipaddr>{{ nets.dev.gateway }}</ipaddr>
+      <subnet>{{ nets.dev.cidr.split('/')[1] }}</subnet>
+    </opt3>
   </interfaces>
   <!-- no DHCP/DNS from dnsmasq: every machine has a static address (cloud-init) -->
   <dnsmasq>
@@ -138,7 +146,7 @@
 192.168.0.0/16
 100.64.0.0/10
 169.254.0.0/16</content>
-            <description>RFC1918, CGNAT, link-local: never reachable from servers or lab</description>
+            <description>RFC1918, CGNAT, link-local: never reachable from servers, lab or dev</description>
           </alias>
         </aliases>
       </Alias>
@@ -175,7 +183,15 @@
 {{ rule(301, 'opt1', 'block', 'Lab: nothing else on the firewall', 'any', '(self)', log=1) }}
 {{ rule(302, 'opt1', 'block', 'Lab: never home LAN, servers or VPN', 'any', 'PRIVATE_NETS', log=1) }}
 {{ rule(310, 'opt1', 'pass', 'Lab: internet', 'opt1', 'any') }}
-{# Admin WireGuard: servers, lab, and the firewall itself. SSH into the servers net only
+{# Dev (D.'s work machine, runs agents): internet and the reverse proxy, nothing else private. #}
+{{ rule(320, 'opt3', 'pass', 'Dev: DNS on the firewall', 'opt3', '(self)', 'TCP/UDP', '53') }}
+{{ rule(321, 'opt3', 'pass', 'Dev: reverse proxy (http)', 'opt3', '(self)', 'TCP', '80') }}
+{{ rule(322, 'opt3', 'pass', 'Dev: reverse proxy (https)', 'opt3', '(self)', 'TCP', '443') }}
+{{ rule(323, 'opt3', 'pass', 'Dev: ping the firewall', 'opt3', '(self)', 'ICMP') }}
+{{ rule(330, 'opt3', 'block', 'Dev: nothing else on the firewall', 'any', '(self)', log=1) }}
+{{ rule(331, 'opt3', 'block', 'Dev: never home LAN, servers, lab or VPN', 'any', 'PRIVATE_NETS', log=1) }}
+{{ rule(340, 'opt3', 'pass', 'Dev: internet', 'opt3', 'any') }}
+{# Admin WireGuard: servers, lab, dev and the firewall itself. SSH into the servers net only
    through the bastion (docs/bastion.md); without one, SSH stays open to every server. #}
 {% if homelab_hosts.bastion is defined %}
 {{ rule(398, 'opt2', 'pass', 'Admin VPN: SSH to the bastion', 'opt2', homelab_hosts.bastion.ip ~ '/32', 'TCP', '22') }}
@@ -183,6 +199,7 @@
 {% endif %}
 {{ rule(400, 'opt2', 'pass', 'Admin VPN: servers', 'opt2', 'lan') }}
 {{ rule(401, 'opt2', 'pass', 'Admin VPN: lab', 'opt2', 'opt1') }}
+{{ rule(403, 'opt2', 'pass', 'Admin VPN: dev', 'opt2', 'opt3') }}
 {{ rule(402, 'opt2', 'pass', 'Admin VPN: SSH, DNS, web UI, proxy on the firewall', 'opt2', '(self)') }}
         </rules>
       </Filter>
@@ -223,7 +240,7 @@
     <unboundplus version="1.0.17">
       <general>
         <enabled ansible="replace">1</enabled>
-        <active_interface ansible="replace">wan,lan,opt1,opt2</active_interface>
+        <active_interface ansible="replace">wan,lan,opt1,opt2,opt3</active_interface>
         <dnssec ansible="replace">1</dnssec>
       </general>
       <hosts ansible="items">

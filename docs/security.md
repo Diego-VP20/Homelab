@@ -341,3 +341,15 @@ Checked on 2026-12-16 against os-caddy 2.2.5 / Caddy 2.11.9 on OPNsense 26.7.
 | L3 | Certificate Transparency publishes every name a public CA signs. | Internal service names become public knowledge (useful for reconnaissance). | One wildcard `*.corp.dvpdev.me`; individual names never reach the logs. They are still not resolvable or reachable from the internet. | `templates/homelab.conf.j2` |
 | L4 | A wildcard key covers every name. | Stealing it allows impersonating any `corp.dvpdev.me` name. | The key stays on the firewall, which already terminates all proxied TLS; a firewall compromise would expose the traffic anyway. Names other than the configured routes are dropped (`abort`). | accepted |
 | L5 | DNS-01 propagation checks against the local Unbound, which answers `corp.dvpdev.me` itself. | Failed or stuck validations (rate limit: 5 failures per hour). | Caddy checks propagation against 1.1.1.1/1.0.0.1. | `homelab-acme.global.j2` |
+
+## dev (work machine)
+
+Scope: VM 210 on the dev net ([design](dev.md)). Agents run here with D.'s logins and sudo.
+
+| # | Finding | Risk | Fix | Where |
+| --- | --- | --- | --- | --- |
+| D1 | Agents run arbitrary code and read untrusted content. | A tricked agent attacks the servers, the host or the home LAN. | Own net: internet and the reverse proxy only, everything private blocked and logged. | OPNsense rules 320–340 |
+| D2 | The desktop logs in by itself and never locks, and the keyring with the apps' logins has no password. | Whoever reaches the screen is logged in. | VNC listens on localhost only, reached through SSH (keys only); the Proxmox console needs a Proxmox login. Accepted: anyone with the disk or a shell as `d` can read the saved logins. | `roles/workstation` |
+| D3 | Software from vendors outside Ubuntu. | A tampered package. | Signed apt repos with pinned key fingerprints; T3 Code pinned by SHA-256. ChatGPT and the two command-line installers publish no pinned checksum here and are trusted over HTTPS. | `roles/workstation` |
+| D4 | Passwordless sudo and saved logins (GitHub, Claude, OpenAI). | A tricked agent can use those accounts. | Accepted: that is the machine's purpose. Give accounts only the access they need. | accepted |
+| D5 | No backups (by decision). | Losing the disk loses unpushed work. | Accepted: push to git. | accepted |

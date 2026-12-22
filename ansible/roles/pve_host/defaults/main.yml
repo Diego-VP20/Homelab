@@ -6,6 +6,7 @@ lxc_template: debian-13-standard_13.6-1_amd64.tar.zst
 internal_bridges:
   vmbr1: servers 10.10.10.0/24
   vmbr2: lab 10.66.0.0/24 (isolated)
+  vmbr3: dev 10.20.0.0/24
 
 # API user for OpenTofu. Only what bpg/proxmox needs for VMs, disks and image downloads:
 # no Sys.Modify, Sys.Console, Permissions.*, User.*, Realm.* or VM.GuestAgent.File*/Unrestricted.

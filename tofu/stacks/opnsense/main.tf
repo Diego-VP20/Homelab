@@ -39,11 +39,12 @@ resource "proxmox_virtual_environment_vm" "opnsense" {
     ssd          = true
   }
 
-  # Order matters: OPNsense sees them as vtnet0 (WAN), vtnet1 (servers), vtnet2 (lab).
+  # Order matters: OPNsense sees them as vtnet0 (WAN), vtnet1 (servers), vtnet2 (lab),
+  # vtnet3 (dev). New nets go last, so the others keep their number.
   # No Proxmox NIC firewall: OPNsense routes for other addresses, which the Proxmox
   # anti-spoofing filter would drop, and it is the firewall for these nets itself.
   dynamic "network_device" {
-    for_each = ["lan", "servers", "lab"]
+    for_each = ["lan", "servers", "lab", "dev"]
     content {
       bridge   = local.nets[network_device.value].bridge
       model    = "virtio"

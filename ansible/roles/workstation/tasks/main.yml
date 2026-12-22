@@ -1,0 +1,210 @@
+# Ubuntu desktop with D.'s tools. One Xfce session on X11 (display :0) that logs in by itself:
+# agents take screenshots and click there, D. watches the same screen. See docs/dev.md.
+- name: Desktop, and what agents need to see and drive it
+  ansible.builtin.apt:
+    name:
+      - linux-generic # the cloud kernel lacks the graphics drivers
+      - xubuntu-core
+      - xorg
+      - lightdm
+      - firefox
+      - scrot # screenshots
+      - xdotool # mouse and keyboard
+      - wmctrl # windows
+      - xclip
+      - x11vnc
+      - git
+      - curl
+      - gnupg
+    update_cache: true
+  register: desktop_packages
+
+- name: Console password (Proxmox console only; SSH stays key-only)
+  # Hashed on the VM by chpasswd, so the controller needs no passlib. Same value on every run.
+  ansible.builtin.command: chpasswd
+  args:
+    stdin: "{{ workstation_user }}:{{ lookup('env', 'DEV_ADMIN_PASSWORD') }}"
+  changed_when: false
+  no_log: true
+
+- name: KVM access for Claude Cowork's sandbox VM
+  ansible.builtin.user:
+    name: "{{ workstation_user }}"
+    groups: kvm
+    append: true
+
+- name: No screen lockers (agents would only see a locked screen)
+  ansible.builtin.apt:
+    name: [xfce4-screensaver, light-locker]
+    state: absent
+
+- name: Boot to the desktop
+  ansible.builtin.file:
+    src: /usr/lib/systemd/system/graphical.target
+    dest: /etc/systemd/system/default.target
+    state: link
+
+- name: Folders for the desktop config
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0755"
+  loop: [/etc/lightdm/lightdm.conf.d, /etc/X11/xorg.conf.d]
+
+- name: Log in automatically, Xfce on X11
+  ansible.builtin.copy:
+    dest: /etc/lightdm/lightdm.conf.d/50-homelab.conf
+    content: |
+      # Managed by Ansible (workstation)
+      [Seat:*]
+      autologin-user={{ workstation_user }}
+      autologin-user-timeout=0
+      autologin-session=xubuntu
+      user-session=xubuntu
+    mode: "0644"
+  notify: restart desktop
+
+# Apps keep their logins in the keyring. With automatic login nothing can unlock one that has a
+# password, so every app would stop at a prompt. Only created once, apps own it afterwards.
+- name: Keyring folder
+  ansible.builtin.file:
+    path: /home/{{ workstation_user }}/.local/share/keyrings
+    state: directory
+    mode: "0700"
+  become_user: "{{ workstation_user }}"
+
+- name: Default keyring without a password (docs/security.md D2)
+  ansible.builtin.copy:
+    dest: /home/{{ workstation_user }}/.local/share/keyrings/{{ item.name }}
+    content: "{{ item.content }}"
+    mode: "0600"
+    force: false
+  become_user: "{{ workstation_user }}"
+  loop:
+    - { name: default, content: "Default_keyring" }
+    - name: Default_keyring.keyring
+      content: |
+        [keyring]
+        display-name=Default keyring
+        ctime=0
+        mtime=0
+        lock-on-idle=false
+        lock-after=false
+  loop_control: { label: "{{ item.name }}" }
+  notify: restart desktop
+
+- name: Screen size, never blank
+  ansible.builtin.copy:
+    dest: /etc/X11/xorg.conf.d/50-homelab.conf
+    content: |
+      # Managed by Ansible (workstation)
+      Section "Monitor"
+        Identifier "Virtual-1"
+        Option "PreferredMode" "{{ workstation_resolution }}"
+        Option "DPMS" "false"
+      EndSection
+      Section "ServerFlags"
+        Option "BlankTime" "0"
+        Option "StandbyTime" "0"
+        Option "SuspendTime" "0"
+        Option "OffTime" "0"
+      EndSection
+    mode: "0644"
+  notify: restart desktop
+
+- name: Commands over SSH use the desktop's screen
+  ansible.builtin.lineinfile:
+    path: /etc/environment
+    regexp: ^DISPLAY=
+    line: DISPLAY=:0
+
+- name: VNC view of the same screen, on localhost only (reach it through SSH)
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/x11vnc.service
+    content: |
+      # Managed by Ansible (workstation)
+      [Unit]
+      Description=VNC view of display :0 (localhost only)
+      After=lightdm.service
+      [Service]
+      User={{ workstation_user }}
+      ExecStart=/usr/bin/x11vnc -display :0 -auth /home/{{ workstation_user }}/.Xauthority -localhost -nopw -forever -shared -noxdamage -rfbport 5900
+      Restart=always
+      RestartSec=5
+      [Install]
+      WantedBy=graphical.target
+    mode: "0644"
+  notify: restart x11vnc
+
+- name: VNC service enabled
+  ansible.builtin.systemd_service:
+    name: x11vnc
+    enabled: true
+    daemon_reload: true
+
+- name: Apt repo keys
+  ansible.builtin.get_url:
+    url: "{{ item.value.key }}"
+    dest: /etc/apt/keyrings/{{ item.key }}.asc
+    mode: "0644"
+  loop: "{{ workstation_apt_repos | dict2items }}"
+  loop_control: { label: "{{ item.key }}" }
+
+- name: The keys are the expected ones
+  ansible.builtin.shell: gpg --show-keys --with-colons /etc/apt/keyrings/{{ item.key }}.asc | grep -q '^fpr:.*:{{ item.value.fingerprint }}:'
+  changed_when: false
+  loop: "{{ workstation_apt_repos | dict2items }}"
+  loop_control: { label: "{{ item.key }}" }
+
+- name: Apt repos
+  ansible.builtin.copy:
+    dest: /etc/apt/sources.list.d/{{ item.key }}.list
+    content: |
+      deb [arch=amd64 signed-by=/etc/apt/keyrings/{{ item.key }}.asc] {{ item.value.repo }}
+    mode: "0644"
+  loop: "{{ workstation_apt_repos | dict2items }}"
+  loop_control: { label: "{{ item.key }}" }
+
+- name: Claude desktop, VS Code, GitHub CLI
+  ansible.builtin.apt:
+    name: [claude-desktop, code, gh]
+    update_cache: true
+
+- name: Is ChatGPT desktop installed?
+  ansible.builtin.stat:
+    path: /var/lib/dpkg/info/chatgpt.list
+  register: chatgpt_installed
+
+- name: ChatGPT desktop
+  ansible.builtin.apt:
+    deb: "{{ workstation_chatgpt_deb }}"
+  when: not chatgpt_installed.stat.exists
+
+- name: T3 Code desktop, download
+  ansible.builtin.get_url:
+    url: https://github.com/pingdotgg/t3code/releases/download/v{{ workstation_t3code.version }}/T3-Code-{{ workstation_t3code.version }}-amd64.deb
+    dest: /var/cache/t3code-{{ workstation_t3code.version }}.deb
+    checksum: sha256:{{ workstation_t3code.sha256 }}
+    mode: "0644"
+
+- name: T3 Code desktop
+  ansible.builtin.apt:
+    deb: /var/cache/t3code-{{ workstation_t3code.version }}.deb
+
+# Official installers, as the user: both then keep themselves up to date.
+- name: Claude Code and Codex (command line)
+  ansible.builtin.shell: set -o pipefail; curl -fsSL {{ item.url }} | {{ item.shell }}
+  args:
+    executable: /bin/bash
+    creates: /home/{{ workstation_user }}/.local/bin/{{ item.name }}
+  environment:
+    CODEX_NON_INTERACTIVE: "1"
+  become_user: "{{ workstation_user }}"
+  loop:
+    - { name: claude, url: "https://claude.ai/install.sh", shell: bash }
+    - { name: codex, url: "https://chatgpt.com/codex/install.sh", shell: sh }
+  loop_control: { label: "{{ item.name }}" }
+
+- name: Reboot into the desktop kernel
+  ansible.builtin.reboot:
+  when: desktop_packages is changed

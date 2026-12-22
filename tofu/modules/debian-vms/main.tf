@@ -1,7 +1,7 @@
-# The Debian 13 VMs of one service: every host in ansible/group_vars/all/hosts.yml with
-# `service: <var.service>` and `os: debian`, built straight from the cloud image
+# The Debian 13 and Ubuntu VMs of one service: every host in ansible/group_vars/all/hosts.yml with
+# `service: <var.service>` and `os: debian` or `os: ubuntu`, built straight from the cloud image
 # (no template VM to keep in sync; tofu/stacks/base downloads the image).
-# Secure defaults: UEFI + Secure Boot, key-only login for the `admin` user, no password,
+# Secure defaults: UEFI + Secure Boot, key-only login for the `admin` user (or `user` in hosts.yml), no password,
 # Proxmox firewall on the NIC (MAC/IP spoofing protection), guest agent for clean shutdowns.
 terraform {
   required_providers {
@@ -12,12 +12,15 @@ terraform {
 locals {
   data     = yamldecode(file("${path.module}/../../../ansible/group_vars/all/hosts.yml"))
   ssh_keys = yamldecode(file("${path.module}/../../../ansible/group_vars/all/main.yml")).admin_ssh_keys
-  image    = "local:import/${basename(local.data.homelab_images.debian_13.url)}"
+  images = {
+    for os, img in { debian = local.data.homelab_images.debian_13, ubuntu = local.data.homelab_images.ubuntu_2604 } :
+    os => "local:import/${try(img.file_name, basename(img.url))}"
+  }
   hosts = {
     for name, h in local.data.homelab_hosts : name => merge(h, {
       net = local.data.homelab_networks[h.net]
       tag = h.net
-    }) if h.service == var.service && h.os == "debian"
+    }) if h.service == var.service && contains(keys(local.images), h.os)
   }
 }
 
@@ -50,7 +53,7 @@ resource "proxmox_virtual_environment_vm" "this" {
   disk {
     datastore_id = var.datastore_id
     interface    = "scsi0"
-    import_from  = local.image
+    import_from  = local.images[each.value.os]
     size         = each.value.disk_gb
     discard      = "on"
     iothread     = true
@@ -90,6 +93,15 @@ resource "proxmox_virtual_environment_vm" "this" {
 
   serial_device {}
 
+  # Desktop VMs (hosts.yml `desktop: true`): a real screen, shown in the Proxmox console.
+  dynamic "vga" {
+    for_each = try(each.value.desktop, false) ? [1] : []
+    content {
+      type   = "virtio"
+      memory = 64
+    }
+  }
+
   operating_system {
     type = "l26"
   }
@@ -106,7 +118,7 @@ resource "proxmox_virtual_environment_vm" "this" {
       servers = each.value.net.dns
     }
     user_account {
-      username = "admin"
+      username = try(each.value.user, "admin")
       keys     = local.ssh_keys
     }
   }
