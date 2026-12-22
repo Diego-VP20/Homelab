@@ -1,0 +1,77 @@
+# The page follows main: a timer on this VM pulls the public repo and re-runs tasks/config.yml as
+# an unprivileged user. Pull, not push: no CI runner or outside machine gets access to the homelab.
+- name: Ansible, to write the page on the VM itself
+  ansible.builtin.apt:
+    name: [ansible-core, curl]
+
+- name: User for the sync job
+  ansible.builtin.user:
+    name: homepage-sync
+    system: true
+    shell: /usr/sbin/nologin
+    home: /nonexistent
+    create_home: false
+
+- name: It may write the page's config folder, nothing else
+  ansible.builtin.file:
+    path: /etc/homepage/config
+    owner: homepage-sync
+    mode: "0755"
+
+- name: Sync script
+  ansible.builtin.copy:
+    src: homepage-sync
+    dest: /usr/local/bin/homepage-sync
+    mode: "0755"
+
+- name: Sync service
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/homepage-sync.service
+    content: |
+      # Managed by Ansible (roles/dashboard)
+      [Unit]
+      Description=Write the dashboard page from main on GitHub
+      Wants=network-online.target
+      After=network-online.target
+
+      [Service]
+      Type=oneshot
+      User=homepage-sync
+      ExecStart=/usr/local/bin/homepage-sync
+      StateDirectory=homepage-sync
+      TimeoutStartSec=5min
+      ProtectSystem=strict
+      ReadWritePaths=/etc/homepage/config
+      ProtectHome=true
+      PrivateTmp=true
+      PrivateDevices=true
+      NoNewPrivileges=true
+      CapabilityBoundingSet=
+    mode: "0644"
+  register: sync_unit
+
+- name: Sync timer
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/homepage-sync.timer
+    content: |
+      # Managed by Ansible (roles/dashboard)
+      [Unit]
+      Description=Write the dashboard page from main every 10 minutes
+
+      [Timer]
+      OnBootSec=2min
+      OnUnitActiveSec=10min
+      RandomizedDelaySec=1min
+
+      [Install]
+      WantedBy=timers.target
+    mode: "0644"
+  register: sync_timer
+
+- name: Sync timer running
+  ansible.builtin.systemd_service:
+    name: homepage-sync.timer
+    enabled: true
+    state: "{{ 'restarted' if sync_unit is changed or sync_timer is changed else 'started' }}"
+    daemon_reload: true
+  when: not ansible_check_mode

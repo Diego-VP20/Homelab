@@ -1,0 +1,11 @@
+# Writes only the dashboard's page, on the dash VM itself. Run there by homepage-sync.service
+# after a merge (docs/dashboard.md#follows-main), never from the admin machine.
+- name: Dashboard page from the repo
+  hosts: dash
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Config
+      ansible.builtin.include_role:
+        name: dashboard
+        tasks_from: config

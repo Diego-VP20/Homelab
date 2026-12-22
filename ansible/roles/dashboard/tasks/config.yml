@@ -1,0 +1,17 @@
+# The page itself, from hosts.yml and proxy.yml. Runs in every deploy (as root) and on the VM after
+# each merge (as homepage-sync, tasks/sync.yml), so nothing in here may need root or secrets.
+- name: Dashboard config (no secrets in here)
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: /etc/homepage/config/{{ item }}
+    mode: "0644"
+  loop: [settings.yaml, services.yaml, widgets.yaml, bookmarks.yaml, proxmox.yaml]
+  notify: restart homepage
+
+- name: Theme and unused config files
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: /etc/homepage/config/{{ item }}
+    mode: "0644"
+  loop: [custom.css, custom.js, docker.yaml, kubernetes.yaml]
+  notify: restart homepage

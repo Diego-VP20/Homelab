@@ -272,6 +272,7 @@ Homepage v2.10.0 and its published advisories.
 | D7 | The VM listens on 3000 and 22 to the whole servers net. | Lateral movement from another service. | nftables, policy drop: 3000 only from the proxy (10.10.10.1), SSH only from the bastion. | `templates/nftables.conf.j2` |
 | D8 | Password login has no rate limit. | Guessing the password. | Accepted for now: 44-character random password, reachable only from the home LAN/VPN; Keycloak replaces it. | follow-up (SSO) |
 | D9 | The page loads icons (jsDelivr) in the browser and weather (Open-Meteo) on the VM. | Outbound requests reveal that the lab exists. | Accepted: no data is sent beyond icon names and city-level coordinates. | `templates/widgets.yaml.j2` |
+| D10 | No backups (by decision). | A deleted user or OU is gone for good. | AD recycle bin on. Everything in OU=Homelab is rebuilt from code; passwords live in SOPS. | `tasks/domain.yml` |
 
 ## Pulse
 

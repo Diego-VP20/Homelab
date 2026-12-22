@@ -1,0 +1,17 @@
+#!/bin/bash
+# Managed by Ansible (roles/dashboard). Writes the dashboard page from main when it has moved.
+set -euo pipefail
+repo=Diego-VP20/Homelab
+seen=$STATE_DIRECTORY/commit
+
+# The Atom feed isn't rate limited like the API (60 requests an hour per address).
+feed=$(curl -fsS --retry 3 "https://github.com/$repo/commits/main.atom")
+new=$(grep -oPm1 'Commit/\K[0-9a-f]{40}' <<<"$feed")
+[ "$new" = "$(cat "$seen" 2>/dev/null || true)" ] && exit 0
+
+work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
+curl -fsSL --retry 3 "https://codeload.github.com/$repo/tar.gz/$new" | tar xz -C "$work" --strip-components=1
+cd "$work/ansible"
+export HOME=$work ANSIBLE_LOCAL_TEMP=$work/tmp ANSIBLE_REMOTE_TEMP=$work/tmp ANSIBLE_NOCOLOR=1
+ansible-playbook dashboard-config.yml -e ansible_become=false -e dashboard_sync=true
+echo "$new" > "$seen"
