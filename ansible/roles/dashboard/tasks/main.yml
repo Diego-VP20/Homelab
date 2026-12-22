@@ -34,7 +34,7 @@
     state: directory
     mode: "{{ item.mode }}"
   loop:
-    - { path: /etc/homepage, mode: "0700" }
+    - { path: /etc/homepage, mode: "0711" } # homepage-sync may pass through; the secrets in it are 0600
     - { path: /etc/homepage/config, mode: "0755" }
     - { path: /etc/containers/systemd, mode: "0755" }
 
