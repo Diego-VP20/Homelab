@@ -27,3 +27,5 @@ homelab_proxy_routes:
     backend: http://10.10.10.30
   - name: registry # GitLab container registry
     backend: http://10.10.10.30:5050
+  - name: pulse # Pulse (host watch, roles/pulse)
+    backend: http://10.10.10.15:7655

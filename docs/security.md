@@ -273,6 +273,22 @@ Homepage v2.10.0 and its published advisories.
 | D8 | Password login has no rate limit. | Guessing the password. | Accepted for now: 44-character random password, reachable only from the home LAN/VPN; Keycloak replaces it. | follow-up (SSO) |
 | D9 | The page loads icons (jsDelivr) in the browser and weather (Open-Meteo) on the VM. | Outbound requests reveal that the lab exists. | Accepted: no data is sent beyond icon names and city-level coordinates. | `templates/widgets.yaml.j2` |
 
+## Pulse
+
+Scope: Pulse v6.11.0 on VM 115 `watch` ([design](pulse.md)). Checked on 2026-12-22 against its
+docs, release notes and published advisories.
+
+| # | Finding | Risk | Fix | Where |
+| --- | --- | --- | --- | --- |
+| P1 | Pulse's own setup script gives its Proxmox user `PVEDatastoreAdmin` on `/storage`, and it can install agents as root. | A compromised Pulse could delete disks and images, or run code on hosts. | Neither is used. Ansible makes `pulse@pve` with PVEAuditor (read-only); the token is stored only on `watch`. No agents. | `roles/pulse/tasks/main.yml` |
+| P2 | Known issue in v6.11.0: "guest freezes and unexpected Windows guest restarts remain unresolved". Pulse asks the guest agent inside each VM for disk use and IP addresses. | dc01 restarts and takes logins with it. | Windows VMs get `VM.Audit` only, so Pulse can't talk to their guest agent (their IP and disk use stay empty). Freezes are tied to backups, replication and live clones, which this homelab doesn't use: stop Pulse first if that changes. | `pulse_no_agent_role` |
+| P3 | Frequent advisories (10 in October and November 2026: token redirection, cross-site admin writes, missing authorization), mostly in agents, multi-org mode and the assistant. | Takeover of Pulse and what its token can read. | v6.11.0 pinned by digest; those features stay unused. Reachable only through the proxy. Sign-in through Keycloak (TOTP) for `hl-admins` only; local `admin` with a random password from SOPS as break-glass. Doesn't update itself: bump on advisories. | `defaults/main.yml`, `pulse.env.j2` |
+| P4 | The container starts as root by default. | A Pulse bug = root on the VM. | Podman, no socket. uid 1000 in an automatic user namespace, read-only root filesystem, no capabilities, no-new-privileges, memory limit. | `pulse.container.j2` |
+| P5 | Usage telemetry is on by default. | Data about the homelab leaves it. | `PULSE_TELEMETRY=false`. Network discovery is off. | `pulse.container.j2` |
+| P6 | `watch` must reach the Proxmox API on the home LAN. | A compromised Pulse reaches a management interface. | One rule: only 10.10.10.15 to 192.168.0.3:8006. The host's certificate is pinned by fingerprint, read over SSH on every deploy. | `managed.xml.j2` rule 206, `tasks/main.yml` |
+| P7 | VM exposed on the servers net. | Lateral movement. | Proxmox VM firewall, policy DROP: 7655 from the proxy only, SSH from the bastion and VPN, IP and MAC filter. | `tofu/stacks/pulse` |
+| P8 | Pulse trusts forwarding headers from the proxy, and Caddy passes a client's own `Forwarded` header on. | Someone on the home LAN could fake their address in Pulse's log and its login lockout. | Accepted: the local password is random and 43 characters long. | accepted |
+
 ## k3s
 
 Scope: the k3s playground cluster ([design](k3s.md)). Checked on 2026-12-16 against

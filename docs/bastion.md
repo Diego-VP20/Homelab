@@ -43,7 +43,7 @@ D.'s device ── WireGuard 10.99.0.0/24 ── OPNsense ── SSH :22 ── 
      ProxyJump none
 
    # Every server by short name, FQDN or IP, through the bastion.
-   Host git mon ca sso cloud wiki mail runner bao k3s01 k3s02 *.corp.dvpdev.me 10.10.10.*
+   Host git mon ca sso cloud wiki mail runner bao watch k3s01 k3s02 *.corp.dvpdev.me 10.10.10.*
      User admin
      ProxyJump bastion
    ```

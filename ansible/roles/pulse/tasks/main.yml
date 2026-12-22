@@ -1,0 +1,178 @@
+# Pulse: a podman container (quadlet) that reads the Proxmox API with a read-only token.
+# Design: docs/pulse.md. Security notes: docs/security.md#pulse.
+- name: Secrets present (secrets.sops.yaml)
+  ansible.builtin.assert:
+    that: lookup('env', item) | length > 0
+    fail_msg: "{{ item }} missing: run through scripts/with-secrets / make deploy, or add it to secrets.sops.yaml"
+    quiet: true
+  loop: [PULSE_ADMIN_PASSWORD, SSO_CLIENT_PULSE_SECRET]
+
+- name: Packages
+  ansible.builtin.apt:
+    name: podman
+
+# Rootful podman with UserNS=auto: the container's users map to an unused host range, so the
+# app's uid 1000 is not the VM's admin user.
+- name: Subordinate ids for podman's automatic user namespaces
+  ansible.builtin.lineinfile:
+    path: "{{ item }}"
+    line: containers:2147483647:2147483648
+    create: true
+    mode: "0644"
+  loop: [/etc/subuid, /etc/subgid]
+
+- name: Folders
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: /etc/pulse, mode: "0700" }
+    - { path: /var/lib/pulse, mode: "0700" }
+    - { path: /etc/containers/systemd, mode: "0755" }
+
+# --- Proxmox API token (read-only) ---------------------------------------------------------
+- name: Read-only Proxmox user (PVEAuditor, on Windows VMs only VM.Audit)
+  ansible.builtin.shell: |
+    acl() {
+      pveum acl list --output-format json | python3 -c 'import sys,json;sys.exit(0 if any(a["ugid"]=="{{ pulse_pve_user }}" and a["path"]==sys.argv[1] and a["roleid"]==sys.argv[2] for a in json.load(sys.stdin)) else 1)' "$1" "$2" \
+        || { pveum acl modify "$1" --users {{ pulse_pve_user }} --roles "$2"; echo changed; }
+    }
+    set -e
+    pveum role list --output-format json | grep -q '"{{ pulse_no_agent_role }}"' \
+      || { pveum role add {{ pulse_no_agent_role }} --privs VM.Audit; echo changed; }
+    pveum user list --output-format json | grep -q '"{{ pulse_pve_user }}"' \
+      || { pveum user add {{ pulse_pve_user }} --comment "Pulse (read-only)"; echo changed; }
+    {% for id in pulse_no_agent_vmids %}
+    acl /vms/{{ id }} {{ pulse_no_agent_role }}
+    {% endfor %}
+    acl / PVEAuditor
+  delegate_to: pve
+  become: false
+  register: pve_user
+  changed_when: "'changed' in pve_user.stdout"
+
+- name: Has Pulse a Proxmox token?
+  ansible.builtin.stat:
+    path: /etc/pulse/pve-token
+  register: pve_token_file
+
+# The secret is shown only once, so a missing file means: replace the token.
+- name: New Proxmox token
+  ansible.builtin.shell: |
+    pveum user token remove {{ pulse_pve_user }} {{ pulse_pve_token }} >/dev/null 2>&1 || true
+    pveum user token add {{ pulse_pve_user }} {{ pulse_pve_token }} --privsep 0 \
+      --comment "Pulse on watch" --output-format json
+  delegate_to: pve
+  become: false
+  register: pve_token
+  when: not pve_token_file.stat.exists and not ansible_check_mode
+  no_log: true
+
+- name: Store the token on this VM only
+  ansible.builtin.copy:
+    dest: /etc/pulse/pve-token
+    content: "{{ (pve_token.stdout | from_json).value }}"
+    mode: "0600"
+  when: pve_token is changed
+  no_log: true
+
+- name: Read the token
+  ansible.builtin.slurp:
+    src: /etc/pulse/pve-token
+  register: pve_token_value
+  when: not ansible_check_mode
+  no_log: true
+
+# pveproxy serves pveproxy-ssl.pem when there is one, else pve-ssl.pem.
+- name: Fingerprint of the Proxmox certificate, read over SSH
+  ansible.builtin.shell: |
+    c=/etc/pve/local/pveproxy-ssl.pem; [ -f "$c" ] || c=/etc/pve/local/pve-ssl.pem
+    openssl x509 -in "$c" -noout -fingerprint -sha256 | cut -d= -f2
+  delegate_to: pve
+  become: false
+  register: pve_fingerprint
+  changed_when: false
+  check_mode: false
+
+# --- Pulse ---------------------------------------------------------------------------------
+- name: Secrets for the container (root only)
+  ansible.builtin.template:
+    src: pulse.env.j2
+    dest: /etc/pulse/pulse.env
+    mode: "0600"
+  no_log: true
+  notify: restart pulse
+
+- name: Container unit (quadlet)
+  ansible.builtin.template:
+    src: pulse.container.j2
+    dest: /etc/containers/systemd/pulse.container
+    mode: "0644"
+  notify: restart pulse
+
+- name: Pull the pinned image
+  ansible.builtin.shell: |
+    podman image exists {{ pulse_image }} && exit 0
+    podman pull -q {{ pulse_image }} >/dev/null && echo changed
+  register: pull
+  changed_when: "'changed' in pull.stdout"
+  when: not ansible_check_mode
+
+- name: Apply changes now
+  ansible.builtin.meta: flush_handlers
+
+- name: Pulse running
+  ansible.builtin.systemd_service:
+    name: pulse
+    state: started
+    daemon_reload: true
+  when: not ansible_check_mode
+
+- name: Pulse answers
+  ansible.builtin.uri:
+    url: http://127.0.0.1:{{ pulse_port }}/api/health
+  register: health
+  retries: 20
+  delay: 3
+  until: health.status == 200
+  when: not ansible_check_mode
+
+# --- The Proxmox connection (Pulse keeps it encrypted in /data, so it goes in through the API) ---
+- name: Proxmox connections Pulse knows
+  ansible.builtin.uri:
+    url: http://127.0.0.1:{{ pulse_port }}/api/config/nodes
+    user: admin
+    password: "{{ lookup('env', 'PULSE_ADMIN_PASSWORD') }}"
+    force_basic_auth: true
+  register: pulse_nodes
+  when: not ansible_check_mode
+  no_log: true
+
+- name: Connect Pulse to Proxmox
+  vars:
+    known: "{{ pulse_nodes.json | selectattr('host', 'equalto', pulse_pve_url) | first | default({}) }}"
+  ansible.builtin.uri:
+    url: http://127.0.0.1:{{ pulse_port }}/api/config/nodes{{ '/' ~ known.id if known else '' }}
+    method: "{{ 'PUT' if known else 'POST' }}"
+    user: admin
+    password: "{{ lookup('env', 'PULSE_ADMIN_PASSWORD') }}"
+    force_basic_auth: true
+    body_format: json
+    body:
+      type: pve
+      name: pve
+      host: "{{ pulse_pve_url }}"
+      tokenName: "{{ pulse_pve_user }}!{{ pulse_pve_token }}"
+      tokenValue: "{{ pve_token_value.content | b64decode | trim }}"
+      verifySSL: true
+      fingerprint: "{{ pve_fingerprint.stdout | trim }}"
+      monitorBackups: false # none by decision (docs/STATE.md)
+    status_code: [200, 201]
+  when:
+    - not ansible_check_mode
+    - not known or pve_token is changed
+      or (known.fingerprint | default('') | regex_replace('(?i)^sha256:|:', '') | lower)
+         != (pve_fingerprint.stdout | trim | replace(':', '') | lower)
+  changed_when: true
+  no_log: true

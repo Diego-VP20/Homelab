@@ -24,6 +24,7 @@ The target design is in [conventions](conventions.md). No secrets here.
 - API user `terraform@pve`, token `iac`, role `HomelabIaC` (least privilege).
 - Images: Debian 13 and Ubuntu 26.04 cloud images (`local:import/…`, `tofu/stacks/base`) and the Debian 13 LXC template.
 - VMs: 101 `opnsense` (firewall/router for vmbr1, vmbr2 and vmbr3). 110 `dc01` (AD DS, DNS, AD CS for `corp.dvpdev.me`, see [dc01](dc01.md)). 111 `ca` (step-ca, see [pki](pki.md)). 112 `keycloak` (Keycloak 26.8.3 SSO, `sso.corp.dvpdev.me`, see [sso](sso.md)). 113 `bastion` (SSH jump host, key + TOTP, see [bastion](bastion.md)). The lab net (stealth Windows 11 VM, later) gets internet only. 114 `dash` (Homepage dashboard, `home.corp.dvpdev.me`, see [dashboard](dashboard.md); API user `homepage@pve`, PVEAuditor, read-only).
+- 115 `watch` (10.10.10.15): Pulse v6.11.0, live view of the Proxmox host and its VMs, https://pulse.corp.dvpdev.me. API user `pulse@pve`, read-only. See [pulse](pulse.md).
 - 210 `dev` (10.20.0.10): D.'s Ubuntu 26.04 work machine with a desktop for agents, on its own net. See [dev](dev.md).
 - 145 `mail` (10.10.10.45): Postfix + Dovecot, internal only, users from AD, submission 587 + IMAPS 993. Certificate from step-ca (ACME, renewed by certbot.timer). See [mail](mail.md).
 

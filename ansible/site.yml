@@ -73,6 +73,10 @@
   hosts: dash
   roles: [dashboard]
 
+- name: Pulse, live view of Proxmox (docs/pulse.md)
+  hosts: watch
+  roles: [pulse]
+
 - name: k3s (Kubernetes playground)
   hosts: k3s
   roles: [k3s]
