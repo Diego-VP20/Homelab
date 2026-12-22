@@ -13,7 +13,7 @@ itself ([below](#follows-main)):
 | Group | Source | Each tile |
 | --- | --- | --- |
 | Services | every route in `ansible/group_vars/all/proxy.yml` (except `home`) | link to `https://<name>.corp.dvpdev.me`, up/down dot and latency (checked through the proxy, like a user would), CPU/RAM of the VM behind it |
-| Machines | every host in `ansible/group_vars/all/hosts.yml` | live CPU/RAM from Proxmox, click opens the VM in the Proxmox UI |
+| Machines | every host in `ansible/group_vars/all/hosts.yml` | live CPU/RAM from Proxmox, click shows the [ways to connect](#ways-to-connect) (Ctrl+click opens the VM in Proxmox) |
 | Infrastructure | fixed | Proxmox (VM/LXC counts, host CPU/RAM), OPNsense, iLO |
 
 Plus clock, weather and bookmarks to the repo docs. Theme: dark glass, `files/custom.css`.
@@ -41,6 +41,25 @@ A widget that needs a secret: put it in `secrets.sops.yaml` as `HOMEPAGE_VAR_<NA
 read-only token, add the key name to `templates/homepage.env.j2`, and reference it as
 `!unsafe "{{HOMEPAGE_VAR_<NAME>}}"` (Homepage fills it in server-side; the browser never sees it).
 Icon names: [dashboardicons.com](https://dashboardicons.com) (`<name>.svg`) or `mdi-<icon>`.
+
+## Ways to connect
+
+Clicking a machine opens a pop-up with every way in: web pages, RDP (with an `.rdp` file for
+Windows), SSH, VNC, PowerShell and the Proxmox console, and what each needs (home network, VPN,
+bastion code). Homepage has no such panel, so `templates/custom.js.j2` adds it; there is no extra
+service. It holds no passwords, only the name of the key in `secrets.sops.yaml`, and Homepage
+serves it after login only.
+
+It is built from `hosts.yml` and `proxy.yml`, so a new Debian or Ubuntu VM gets web page, SSH and
+console by itself. For anything else, set these on the host in `hosts.yml`:
+
+```yaml
+    remote: [rdp, ssh, vnc]           # any of ssh, rdp, vnc, winrm; default [ssh] for debian and ubuntu
+    web_ui: https://...               # a web page that isn't behind the proxy
+    login_secret: DEV_ADMIN_PASSWORD  # name of the password's key in secrets.sops.yaml
+```
+
+These only describe the access. Opening it is the job of the machine's role and the firewall.
 
 ## Follows main
 

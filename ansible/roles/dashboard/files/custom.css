@@ -77,3 +77,47 @@ body {
   .service-card, #bookmark-item > a { transition: none; }
   .service-card:hover, #bookmark-item > a:hover { transform: none; }
 }
+
+/* Pop-up with the ways to connect to a machine (custom.js). */
+.hl-connect {
+  margin: auto;
+  width: min(40rem, calc(100vw - 2rem));
+  max-height: calc(100vh - 2rem);
+  overflow-y: auto;
+  padding: 1.25rem;
+  color: rgb(226 232 240);
+  background: rgb(var(--hl-card));
+  border: 1px solid rgb(var(--hl-border) / 0.25);
+  border-radius: 0.9rem;
+  font-size: 0.9rem;
+}
+.hl-connect::backdrop { background: rgb(2 6 23 / 0.7); }
+.hl-connect header { display: flex; justify-content: space-between; align-items: center; }
+.hl-connect h2 { font-size: 1.25rem; font-weight: 600; }
+.hl-connect h3 { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.25rem 1rem; font-weight: 600; margin-bottom: 0.5rem; }
+.hl-connect section { border-top: 1px solid rgb(var(--hl-border) / 0.15); margin-top: 0.9rem; padding-top: 0.9rem; }
+.hl-connect section > .hl-button { margin-bottom: 0.5rem; }
+.hl-connect section:last-of-type { margin-bottom: 0.9rem; }
+.hl-label, .hl-needs { color: rgb(var(--hl-border)); font-size: 0.8rem; }
+.hl-needs { font-weight: 400; }
+.hl-command { display: flex; align-items: center; gap: 0.5rem; margin: 0.25rem 0 0.5rem; }
+.hl-command code {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  padding: 0.4rem 0.6rem;
+  background: rgb(2 6 23);
+  border-radius: 0.4rem;
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 0.8rem;
+}
+.hl-button {
+  display: inline-block;
+  padding: 0.35rem 0.7rem;
+  border: 1px solid rgb(var(--hl-accent) / 0.5);
+  border-radius: 0.4rem;
+  color: rgb(186 230 253);
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+.hl-button:hover, .hl-button:focus-visible { background: rgb(var(--hl-accent) / 0.15); }

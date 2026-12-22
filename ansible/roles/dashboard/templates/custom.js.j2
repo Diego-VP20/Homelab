@@ -1,0 +1,132 @@
+// Managed by Ansible (roles/dashboard), generated from hosts.yml and proxy.yml. No secrets in here.
+// Clicking a machine shows the ways to connect to it. Ctrl/middle click still opens Proxmox.
+{% set pve_ui = 'https://' ~ hostvars['pve'].ansible_host ~ ':8006' %}
+{% set bastion = homelab_hosts.bastion.ip %}
+{% set key = ' Needs your admin SSH key (WSL or the Debian desktop).' %}
+{% set ns = namespace(machines=[]) %}
+{% for name, h in homelab_hosts.items() if h.os != 'opnsense' %}
+{%   set user = h.user | default(h.identity.user if h.identity is defined else 'admin') %}
+{%   set remote = h.remote | default(['ssh'] if h.os in ['debian', 'ubuntu'] else []) %}
+{%   set password = ' Password: ' ~ h.login_secret ~ ' in secrets.sops.yaml.' if h.login_secret is defined else '' %}
+{%   set ways = [] %}
+{%   for r in homelab_proxy_routes if r.backend.split('://')[1].split(':')[0].split('/')[0] == h.ip %}
+{%     set tile = dashboard_tiles.get(r.name, {}) %}
+{%     if tile.browse | default(true) %}
+{%       set _ = ways.append({'title': r.title | default(tile.title | default(r.name | capitalize)), 'needs': 'Home network or VPN',
+           'link': 'https://' ~ r.name ~ '.' ~ domain ~ tile.path | default(''), 'button': 'Open web page'}) %}
+{%     endif %}
+{%   endfor %}
+{%   if h.web_ui is defined %}
+{%     set _ = ways.append({'title': 'Web page', 'needs': 'VPN', 'link': h.web_ui, 'button': 'Open web page',
+         'note': 'Certificate from the homelab CA: the browser warns if it doesn\'t trust that.'}) %}
+{%   endif %}
+{%   if 'rdp' in remote %}
+{%     set _ = ways.append({'title': 'Remote Desktop (RDP)', 'needs': 'VPN', 'rdp': {'host': h.ip, 'user': user},
+         'cmds': [['Windows', 'mstsc /v:' ~ h.ip], ['Linux', 'xfreerdp3 /v:' ~ h.ip ~ ' /u:' ~ user]],
+         'note': 'User: ' ~ user ~ '.' ~ password ~ ' Windows warns about an unknown publisher when you open the file.'}) %}
+{%   endif %}
+{%   if 'ssh' in remote %}
+{%     if name == 'bastion' %}
+{%       set _ = ways.append({'title': 'SSH', 'needs': 'VPN + authenticator code', 'cmds': [['', 'ssh ' ~ user ~ '@' ~ h.ip]],
+           'note': 'The way in to all other servers.' ~ key}) %}
+{%     elif h.net == 'servers' %}
+{%       set _ = ways.append({'title': 'SSH', 'needs': 'VPN + authenticator code',
+           'cmds': [['', 'ssh ' ~ user ~ '@' ~ h.ip], ['Without the SSH config from docs/bastion.md', 'ssh -J admin@' ~ bastion ~ ' ' ~ user ~ '@' ~ h.ip]],
+           'note': 'Goes through the bastion, which asks for the code.' ~ key}) %}
+{%     else %}
+{%       set _ = ways.append({'title': 'SSH', 'needs': 'VPN', 'cmds': [['', 'ssh ' ~ user ~ '@' ~ h.ip]], 'note': key | trim}) %}
+{%     endif %}
+{%   endif %}
+{%   if 'vnc' in remote %}
+{%     set _ = ways.append({'title': 'VNC', 'needs': 'VPN', 'cmds': [['Run this and leave it open', 'ssh -L 5900:localhost:5900 ' ~ user ~ '@' ~ h.ip]],
+         'note': 'Then point a VNC viewer at localhost:5900.' ~ key}) %}
+{%   endif %}
+{%   if 'winrm' in remote %}
+{%     set _ = ways.append({'title': 'PowerShell', 'needs': 'VPN',
+         'cmds': [['Windows PowerShell', 'Enter-PSSession ' ~ name ~ '.' ~ domain ~ ' -UseSSL -Credential ' ~ user ~ ' -SessionOption (New-PSSessionOption -SkipCACheck -SkipRevocationCheck)']],
+         'note': password | trim}) %}
+{%   endif %}
+{%   set _ = ways.append({'title': 'Screen in the browser (Proxmox console)', 'needs': 'Home network, Proxmox login',
+       'link': pve_ui ~ '/?console=kvm&novnc=1&vmid=' ~ h.vmid ~ '&vmname=' ~ name ~ '&node=' ~ dashboard_pve_node ~ '&resize=scale', 'button': 'Open console',
+       'note': 'Log in to Proxmox first.' ~ ('' if h.os == 'windows' or h.desktop | default(false) else ' Only for watching it boot: ' ~ user ~ ' has no password, so you can\'t log in here.')}) %}
+{%   set _ = ns.machines.append({'name': name, 'ip': h.ip, 'service': h.service, 'pve': pve_ui ~ '/#v1:0:=qemu%2F' ~ h.vmid ~ ':4:::::::', 'ways': ways}) %}
+{% endfor %}
+const machines = {{ ns.machines | to_json }};
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text) e.textContent = text;
+  return e;
+}
+
+function link(text, href) {
+  const a = el("a", "hl-button", text);
+  a.href = href;
+  a.target = "_blank";
+  a.rel = "noreferrer";
+  return a;
+}
+
+// An .rdp file holds the address and user only; Windows asks for the password.
+function rdpFile(name, rdp) {
+  const lines = [`full address:s:${rdp.host}`, `username:s:${rdp.user}`, "prompt for credentials:i:1", "smart sizing:i:1", "drivestoredirect:s:"];
+  const a = el("a", "hl-button", "Download .rdp file (Windows)");
+  a.href = `data:application/x-rdp;charset=utf-8,${encodeURIComponent(lines.join("\r\n") + "\r\n")}`;
+  a.download = `${name}.rdp`;
+  return a;
+}
+
+function command(label, text) {
+  const box = el("div");
+  if (label) box.append(el("div", "hl-label", label));
+  const row = el("div", "hl-command");
+  const copy = el("button", "hl-button", "Copy");
+  copy.type = "button";
+  copy.addEventListener("click", async () => {
+    await navigator.clipboard.writeText(text);
+    copy.textContent = "Copied";
+    setTimeout(() => { copy.textContent = "Copy"; }, 1500);
+  });
+  row.append(el("code", "", text), copy);
+  box.append(row);
+  return box;
+}
+
+function show(m) {
+  const dialog = el("dialog", "hl-connect");
+  const title = el("h2", "", m.name);
+  title.id = "hl-connect-title";
+  dialog.setAttribute("aria-labelledby", title.id);
+  const close = el("button", "hl-button", "Close");
+  close.type = "button";
+  close.addEventListener("click", () => dialog.close());
+  const head = el("header");
+  head.append(title, close);
+  dialog.append(head, el("p", "hl-label", `${m.ip} · ${m.service}`));
+  for (const w of m.ways) {
+    const s = el("section");
+    const h = el("h3", "", w.title);
+    h.append(el("span", "hl-needs", w.needs));
+    s.append(h);
+    if (w.link) s.append(link(w.button, w.link));
+    if (w.rdp) s.append(rdpFile(m.name, w.rdp));
+    for (const [label, text] of w.cmds || []) s.append(command(label, text));
+    if (w.note) s.append(el("p", "hl-label", w.note));
+    dialog.append(s);
+  }
+  dialog.append(link("Manage in Proxmox", m.pve));
+  dialog.addEventListener("click", (e) => { if (e.target === dialog) dialog.close(); }); // the backdrop
+  dialog.addEventListener("close", () => dialog.remove());
+  document.body.append(dialog);
+  dialog.showModal();
+}
+
+document.addEventListener("click", (e) => {
+  if (e.ctrlKey || e.metaKey || e.shiftKey) return;
+  const a = e.target.closest?.(".service a[href]");
+  const m = a && machines.find((x) => x.pve === a.getAttribute("href"));
+  if (!m) return;
+  e.preventDefault();
+  show(m);
+});

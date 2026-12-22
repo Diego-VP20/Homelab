@@ -5,7 +5,7 @@
     src: "{{ item }}.j2"
     dest: /etc/homepage/config/{{ item }}
     mode: "0644"
-  loop: [settings.yaml, services.yaml, widgets.yaml, bookmarks.yaml, proxmox.yaml]
+  loop: [settings.yaml, services.yaml, widgets.yaml, bookmarks.yaml, proxmox.yaml, custom.js]
   notify: restart homepage
 
 - name: Theme and unused config files
@@ -13,5 +13,5 @@
     src: "{{ item }}"
     dest: /etc/homepage/config/{{ item }}
     mode: "0644"
-  loop: [custom.css, custom.js, docker.yaml, kubernetes.yaml]
+  loop: [custom.css, docker.yaml, kubernetes.yaml]
   notify: restart homepage

@@ -11,7 +11,7 @@
 {% set tile = dashboard_tiles.get(r.name, {}) %}
 {% set url = 'https://' ~ r.name ~ '.' ~ domain %}
     - {{ (r.title | default(tile.title | default(r.name | capitalize))) | to_json }}:
-        href: {{ url | to_json }}
+        href: {{ (url ~ (tile.path | default(''))) | to_json }}
         description: {{ (r.description | default(host ~ ' · ' ~ homelab_hosts[host].service if host else r.backend)) | to_json }}
         icon: {{ (r.icon | default(tile.icon | default('mdi-web'))) | to_json }}
         siteMonitor: {{ (url ~ (r.monitor | default(tile.monitor | default('/')))) | to_json }}

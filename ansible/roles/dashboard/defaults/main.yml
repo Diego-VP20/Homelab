@@ -27,13 +27,14 @@ dashboard_ssh_sources: ["{{ homelab_hosts.bastion.ip }}"] # SSH only through the
 
 # Tile defaults for proxy routes, by route name: title, icon (https://dashboardicons.com
 # `<name>.svg` or `mdi-*`) and monitor (path checked through the proxy, for routes whose `/`
-# isn't public). A route can override these and add a `widget` (docs/dashboard.md).
+# isn't public). `browse: false`: nothing to see in a browser, so no link in the machine's
+# pop-up. `path`: page to open when `/` isn't public. A route can override these and add a `widget` (docs/dashboard.md).
 dashboard_tiles:
   gitlab: { title: GitLab, icon: gitlab.svg, monitor: /users/sign_in }
-  registry: { title: Container registry, icon: mdi-package-variant-closed, monitor: /v2/ }
+  registry: { title: Container registry, icon: mdi-package-variant-closed, monitor: /v2/, browse: false }
   grafana: { title: Grafana, icon: grafana.svg, monitor: /api/health }
   pulse: { title: Pulse, icon: pulse.svg, monitor: /api/health }
-  sso: { title: Keycloak, icon: keycloak.svg, monitor: /realms/corp/.well-known/openid-configuration }
+  sso: { title: Keycloak, icon: keycloak.svg, path: /realms/corp/account/, monitor: /realms/corp/.well-known/openid-configuration }
   nextcloud: { title: Nextcloud, icon: nextcloud.svg, monitor: /status.php }
   bookstack: { title: BookStack, icon: bookstack.svg, monitor: /login }
   bao: { title: OpenBao, icon: openbao.svg, monitor: /v1/sys/health }
