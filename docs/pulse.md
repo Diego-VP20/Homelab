@@ -22,6 +22,12 @@ page; alert mails stay with Alertmanager.
   unexpected Windows restarts ([security](security.md#pulse), P2).
 - VMs without a running guest agent.
 
+**Memory** can read near 100% on a healthy VM. Without data from inside, Pulse shows the RAM
+Proxmox has handed to the VM, and a VM rarely gives RAM back. So `pulse_no_memory_alerts`
+(`roles/pulse/defaults/main.yml`) turns the memory alert off for `dash`, `dc01`, `lab-win11`,
+`opnsense` and `watch`; their other alerts stay on. Grafana has the real numbers for the Linux
+VMs and `opnsense`.
+
 ## Login
 
 - Keycloak ("single sign-on"), for members of `hl-admins`.
