@@ -9,8 +9,8 @@ resource "proxmox_download_file" "image" {
   datastore_id        = "local"
   content_type        = "import"
   url                 = each.value.url
-  file_name           = basename(each.value.url)
-  checksum            = each.value.sha512
-  checksum_algorithm  = "sha512"
+  file_name           = try(each.value.file_name, basename(each.value.url))
+  checksum            = try(each.value.sha512, each.value.sha256)
+  checksum_algorithm  = can(each.value.sha512) ? "sha512" : "sha256"
   overwrite_unmanaged = true
 }

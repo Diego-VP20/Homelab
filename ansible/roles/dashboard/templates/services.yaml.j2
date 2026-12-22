@@ -29,7 +29,7 @@
     - {{ name | to_json }}:
         href: {{ (pve_ui ~ '/#v1:0:=qemu%2F' ~ h.vmid ~ ':4:::::::') | to_json }}
         description: {{ (h.ip ~ ' · ' ~ h.service) | to_json }}
-        icon: {{ {'debian': 'debian-linux.svg', 'windows': 'microsoft-windows.svg'}.get(h.os, 'mdi-server') | to_json }}
+        icon: {{ {'debian': 'debian-linux.svg', 'ubuntu': 'ubuntu-linux.svg', 'windows': 'microsoft-windows.svg'}.get(h.os, 'mdi-server') | to_json }}
         proxmoxNode: {{ dashboard_pve_node }}
         proxmoxVMID: {{ h.vmid }}
 {% endfor %}

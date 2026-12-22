@@ -39,10 +39,10 @@ all:
         openbao:
           hosts:
             bao:
-    lab_debian: # lab net: the bastion can't reach it, so straight over the admin WireGuard
+    workstations: # dev net: not behind the bastion, straight over the admin WireGuard
       hosts:
-        lab-debian:
-          ansible_user: admin
+        dev:
+          ansible_user: "{{ homelab_hosts.dev.user }}"
           ansible_become: true
           ansible_ssh_common_args: -o StrictHostKeyChecking=accept-new
     windows: # WinRM over HTTPS, reached over the admin WireGuard on OPNsense

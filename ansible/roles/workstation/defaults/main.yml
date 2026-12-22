@@ -1,0 +1,25 @@
+workstation_user: "{{ ansible_user }}"
+workstation_resolution: 1920x1080
+
+# T3 Code has no apt repo: pinned .deb from GitHub Releases. The app updates itself or raise these.
+workstation_t3code:
+  version: 0.1.17
+  sha256: d6aedf0ced4587e54fe2742e71de649cad8388d94be1e6ac663a8798ef797507
+
+# OpenAI only publishes "latest" and no checksum, so this one is trusted over HTTPS.
+workstation_chatgpt_deb: https://persistent.oaistatic.com/codex-app-prod/linux/deb/latest/chatgpt_amd64.deb
+
+# Signed apt repos; the key's fingerprint is checked before it is trusted.
+workstation_apt_repos:
+  claude-desktop:
+    key: https://downloads.claude.ai/claude-desktop/key.asc
+    fingerprint: 31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE
+    repo: https://downloads.claude.ai/claude-desktop/apt/stable stable main
+  vscode:
+    key: https://packages.microsoft.com/keys/microsoft.asc
+    fingerprint: BC528686B50D79E339D3721CEB3E94ADBE1229CF
+    repo: https://packages.microsoft.com/repos/code stable main
+  github-cli:
+    key: https://cli.github.com/packages/githubcli-archive-keyring.asc
+    fingerprint: 2C6106201985B60E6C7AC87323F3D4EA75716059
+    repo: https://cli.github.com/packages stable main

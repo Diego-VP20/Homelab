@@ -23,18 +23,9 @@
   gather_facts: false
   roles: [lab_win11]
   tags: [lab-win11]
-- name: Debian tinker VM (lab net, docs/lab-debian.md)
-  hosts: lab_debian
-  roles: [debian_base] # no ca_trust/alloy: the lab can't reach the servers net
-  tasks:
-    - name: Console password for admin (Proxmox console only; SSH stays key-only)
-      # Hashed on the VM by chpasswd, so the controller needs no passlib.
-      # ponytail: re-set on every run (same value), reported as unchanged.
-      ansible.builtin.command: chpasswd
-      args:
-        stdin: "admin:{{ lookup('env', 'LAB_DEBIAN_ADMIN_PASSWORD') }}"
-      changed_when: false
-      no_log: true
+- name: Ubuntu work machine (dev net, docs/dev.md)
+  hosts: workstations
+  roles: [debian_base, workstation] # no ca_trust/alloy: dev can't reach the servers net
 
 - name: step-ca (internal ACME CA, docs/pki.md)
   hosts: ca
