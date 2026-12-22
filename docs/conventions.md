@@ -17,7 +17,7 @@ How this repo is laid out and how a service adds its piece. Read this before bui
 | `tofu/modules/debian-vms/` | Builds all Debian VMs of one service from `hosts.yml`. |
 | `secrets.sops.yaml` | Repo secrets, encrypted with SOPS + age. |
 | `docs/` | This page, [security](security.md), [state](STATE.md), [install](proxmox-install.md), [opnsense](opnsense.md), [lab-win11](lab-win11.md). |
-| `docs/` | This page, [security](security.md), [state](STATE.md), [install](proxmox-install.md), [opnsense](opnsense.md), [pki](pki.md), [bastion](bastion.md), [dc01](dc01.md), [sso](sso.md), [monitoring](monitoring.md), [cloud-wiki](cloud-wiki.md), [dashboard](dashboard.md). |
+| `docs/` | This page, [security](security.md), [state](STATE.md), [install](proxmox-install.md), [opnsense](opnsense.md), [pki](pki.md), [bastion](bastion.md), [dc01](dc01.md), [sso](sso.md), [monitoring](monitoring.md), [cloud-wiki](cloud-wiki.md), [dashboard](dashboard.md), [pulse](pulse.md). |
 
 Separate stacks mean separate state files, so threads working on different services never
 overwrite each other's state. Only one person or thread applies a given stack at a time.
@@ -57,6 +57,7 @@ points (disks are thin on ZFS). Keep 250 to 300 GB of the SSD actually free.
 | keycloak | 10.10.10.12 | 112 | Debian | Keycloak (served as `sso`, see [sso](sso.md)) |
 | bastion | 10.10.10.13 | 113 | Debian | SSH bastion |
 | dash | 10.10.10.14 | 114 | Debian | Homepage dashboard ([dashboard](dashboard.md)) |
+| watch | 10.10.10.15 | 115 | Debian | Pulse, live view of Proxmox (route `pulse`, [pulse](pulse.md)) |
 | mon | 10.10.10.20 | 120 | Debian | Prometheus, Grafana, Loki (7-day retention) |
 | git | 10.10.10.30 | 130 | Debian | GitLab |
 | runner | 10.10.10.31 | 131 | Debian | GitLab runner |

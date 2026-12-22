@@ -32,6 +32,7 @@ dashboard_tiles:
   gitlab: { title: GitLab, icon: gitlab.svg, monitor: /users/sign_in }
   registry: { title: Container registry, icon: mdi-package-variant-closed, monitor: /v2/ }
   grafana: { title: Grafana, icon: grafana.svg, monitor: /api/health }
+  pulse: { title: Pulse, icon: pulse.svg, monitor: /api/health }
   sso: { title: Keycloak, icon: keycloak.svg, monitor: /realms/corp/.well-known/openid-configuration }
   nextcloud: { title: Nextcloud, icon: nextcloud.svg, monitor: /status.php }
   bookstack: { title: BookStack, icon: bookstack.svg, monitor: /login }

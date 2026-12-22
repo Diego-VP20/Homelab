@@ -1,0 +1,16 @@
+# Pulse (https://github.com/rcourtman/Pulse) on the `watch` VM, behind the proxy as pulse.<domain>.
+# Lists what Proxmox reports, so new VMs show up without a deploy (docs/pulse.md).
+pulse_url: "https://pulse.{{ domain }}"
+pulse_port: 7655
+
+# Pinned by digest. Update: read the release notes (known issues, advisories) on
+# https://github.com/rcourtman/Pulse/releases, then change tag and digest here.
+pulse_image: docker.io/rcourtman/pulse:v6.11.0@sha256:c53654e9a5e8789791d037d5e7027dda07aa40353e92ee8828261feea7042b64
+
+# Read-only Proxmox API access: PVEAuditor on /, which includes asking the guest agent for IP
+# addresses and disk use. Windows VMs only get VM.Audit (docs/security.md#pulse, P2).
+pulse_pve_url: "https://{{ hostvars['pve'].ansible_host }}:8006"
+pulse_pve_user: pulse@pve
+pulse_pve_token: watch
+pulse_no_agent_role: HomelabVMAudit
+pulse_no_agent_vmids: "{{ homelab_hosts.values() | selectattr('os', 'equalto', 'windows') | map(attribute='vmid') | sort }}"

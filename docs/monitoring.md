@@ -34,6 +34,8 @@ Prometheus on mon pulls: Proxmox API (pve-exporter), iLO Redfish (idrac_exporter
 Proxmox and iLO live on the home LAN, which the servers net may never reach. Rules 208 and 209
 on OPNsense let only mon through, only to 192.168.0.3:8006 and 192.168.0.2:443.
 
+For a live list of machines that needs no configuration, see [Pulse](pulse.md).
+
 ## Adding your service (convention)
 
 **Metrics.** Serve `/metrics` on localhost (or any port, bound to 127.0.0.1) and list it on your

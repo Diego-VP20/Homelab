@@ -1,0 +1,31 @@
+# Managed by Ansible (roles/pulse). systemd turns this into pulse.service.
+[Unit]
+Description=Pulse ({{ pulse_url }})
+Wants=network-online.target
+After=network-online.target
+
+[Container]
+Image={{ pulse_image }}
+ContainerName=pulse
+# Host network: no podman NAT rules. The Proxmox VM firewall lets only the proxy in.
+Network=host
+UserNS=auto
+User=1000:1000
+ReadOnly=true
+NoNewPrivileges=true
+DropCapability=ALL
+# U: owned by the container's uid, which the automatic user namespace picks.
+Volume=/var/lib/pulse:/data:U
+EnvironmentFile=/etc/pulse/pulse.env
+Environment=TZ={{ timezone }}
+Environment=PULSE_PUBLIC_URL={{ pulse_url }}
+Environment=PULSE_TRUSTED_PROXY_CIDRS={{ homelab_networks.servers.gateway }}/32
+Environment=PULSE_TELEMETRY=false PULSE_DISABLE_AUTO_UPDATE=true DISCOVERY_ENABLED=false
+# Upstream has open reports of memory growth: better a restart than a starved VM.
+PodmanArgs=--memory=1400m
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=multi-user.target
