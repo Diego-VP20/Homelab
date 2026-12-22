@@ -7,7 +7,8 @@ Security notes: [security](security.md#dashboard).
 
 ## What it shows
 
-The page is generated on every deploy, so nothing is maintained by hand:
+The page is generated from the repo, so nothing is maintained by hand. It follows `main` by
+itself ([below](#follows-main)):
 
 | Group | Source | Each tile |
 | --- | --- | --- |
@@ -19,8 +20,8 @@ Plus clock, weather and bookmarks to the repo docs. Theme: dark glass, `files/cu
 
 ## How a service shows up
 
-Add its route to `proxy.yml` as usual: it appears under Services after the next
-`make deploy`. Optional keys on the route, only read by the dashboard:
+Add its route to `proxy.yml` as usual: it appears under Services within about 10 minutes of the
+merge. Optional keys on the route, only read by the dashboard:
 
 ```yaml
 homelab_proxy_routes:
@@ -40,6 +41,17 @@ A widget that needs a secret: put it in `secrets.sops.yaml` as `HOMEPAGE_VAR_<NA
 read-only token, add the key name to `templates/homepage.env.j2`, and reference it as
 `!unsafe "{{HOMEPAGE_VAR_<NAME>}}"` (Homepage fills it in server-side; the browser never sees it).
 Icon names: [dashboardicons.com](https://dashboardicons.com) (`<name>.svg`) or `mdi-<icon>`.
+
+## Follows main
+
+`homepage-sync.timer` on `dash` looks at `main` on GitHub every 10 minutes. After a merge it
+downloads the repo and writes the page again (`ansible/dashboard-config.yml`, the same tasks as a
+deploy). Nothing connects to the homelab from outside, and no CI runner holds a login.
+
+- It only covers the page: tiles, layout, theme. Homepage's version, login and firewall still need
+  `make deploy`, and so do new services themselves (their tile shows "down" until then).
+- Run it now: `ssh dash sudo systemctl start homepage-sync`. Log: `journalctl -u homepage-sync`.
+- Pause it: `ssh dash sudo systemctl stop homepage-sync.timer` (a deploy starts it again).
 
 ## Login
 

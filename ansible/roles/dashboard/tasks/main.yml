@@ -91,20 +91,10 @@
   notify: restart homepage
 
 - name: Dashboard config (no secrets in here)
-  ansible.builtin.template:
-    src: "{{ item }}.j2"
-    dest: /etc/homepage/config/{{ item }}
-    mode: "0644"
-  loop: [settings.yaml, services.yaml, widgets.yaml, bookmarks.yaml, proxmox.yaml]
-  notify: restart homepage
+  ansible.builtin.import_tasks: config.yml
 
-- name: Theme and unused config files
-  ansible.builtin.copy:
-    src: "{{ item }}"
-    dest: /etc/homepage/config/{{ item }}
-    mode: "0644"
-  loop: [custom.css, custom.js, docker.yaml, kubernetes.yaml]
-  notify: restart homepage
+- name: Follow main on GitHub
+  ansible.builtin.import_tasks: sync.yml
 
 - name: Container unit (quadlet)
   ansible.builtin.template:
