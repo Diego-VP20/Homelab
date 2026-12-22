@@ -48,7 +48,7 @@
 {%   endif %}
 {%   set _ = ways.append({'title': 'Screen in the browser (Proxmox console)', 'needs': 'Home network, Proxmox login',
        'link': pve_ui ~ '/?console=kvm&novnc=1&vmid=' ~ h.vmid ~ '&vmname=' ~ name ~ '&node=' ~ dashboard_pve_node ~ '&resize=scale', 'button': 'Open console',
-       'note': 'Log in to Proxmox first.' ~ ('' if h.os == 'windows' or h.desktop | default(false) else ' Only for watching it boot: ' ~ user ~ ' has no password, so you can\'t log in here.')}) %}
+       'note': 'Log in to Proxmox first.' ~ (' Shows a text login only, the desktop is in Remote Desktop.' if h.os != 'windows' and h.desktop | default(false) and 'rdp' in remote else '' if h.os == 'windows' or h.desktop | default(false) else ' Only for watching it boot: ' ~ user ~ ' has no password, so you can\'t log in here.')}) %}
 {%   set _ = ns.machines.append({'name': name, 'ip': h.ip, 'service': h.service, 'pve': pve_ui ~ '/#v1:0:=qemu%2F' ~ h.vmid ~ ':4:::::::', 'ways': ways}) %}
 {% endfor %}
 const machines = {{ ns.machines | to_json }};
