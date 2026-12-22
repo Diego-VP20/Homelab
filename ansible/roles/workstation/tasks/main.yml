@@ -1,18 +1,18 @@
-# Ubuntu desktop with D.'s tools. One Xfce session on X11 (display :0) that logs in by itself:
-# agents take screenshots and click there, D. watches the same screen. See docs/dev.md.
+# Ubuntu desktop with D.'s tools. One Xfce session on X11 (display :10) that starts at boot and
+# belongs to Remote Desktop: D. connects to it, agents take screenshots and click in it whether or
+# not D. is connected. See docs/dev.md.
 - name: Desktop, and what agents need to see and drive it
   ansible.builtin.apt:
     name:
       - linux-generic # the cloud kernel lacks the graphics drivers
       - xubuntu-core
       - xorg
-      - lightdm
       - firefox
       - scrot # screenshots
       - xdotool # mouse and keyboard
       - wmctrl # windows
       - xclip
-      - x11vnc
+      - x11-utils # xev
       - git
       - curl
       - gnupg
@@ -38,31 +38,20 @@
     name: [xfce4-screensaver, light-locker]
     state: absent
 
-- name: Boot to the desktop
+- name: No login screen (the desktop belongs to Remote Desktop, not to the VM's own screen)
   ansible.builtin.file:
-    src: /usr/lib/systemd/system/graphical.target
+    src: /usr/lib/systemd/system/multi-user.target
     dest: /etc/systemd/system/default.target
     state: link
 
-- name: Folders for the desktop config
-  ansible.builtin.file:
-    path: "{{ item }}"
-    state: directory
-    mode: "0755"
-  loop: [/etc/lightdm/lightdm.conf.d, /etc/X11/xorg.conf.d]
-
-- name: Log in automatically, Xfce on X11
-  ansible.builtin.copy:
-    dest: /etc/lightdm/lightdm.conf.d/50-homelab.conf
-    content: |
-      # Managed by Ansible (workstation)
-      [Seat:*]
-      autologin-user={{ workstation_user }}
-      autologin-user-timeout=0
-      autologin-session=xubuntu
-      user-session=xubuntu
-    mode: "0644"
-  notify: restart desktop
+- name: Login screens stopped (xubuntu-core brings them along)
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    state: stopped
+    enabled: false
+  loop: [gdm, lightdm]
+  register: dm
+  failed_when: dm is failed and 'Could not find' not in dm.msg
 
 # Apps keep their logins in the keyring. With automatic login nothing can unlock one that has a
 # password, so every app would stop at a prompt. Only created once, apps own it afterwards.
@@ -91,65 +80,23 @@
         lock-on-idle=false
         lock-after=false
   loop_control: { label: "{{ item.name }}" }
-  notify: restart desktop
 
-- name: Screen size, never blank
-  ansible.builtin.copy:
-    dest: /etc/X11/xorg.conf.d/50-homelab.conf
-    content: |
-      # Managed by Ansible (workstation)
-      Section "Monitor"
-        Identifier "Virtual-1"
-        Option "PreferredMode" "{{ workstation_resolution }}"
-        Option "DPMS" "false"
-      EndSection
-      Section "ServerFlags"
-        Option "BlankTime" "0"
-        Option "StandbyTime" "0"
-        Option "SuspendTime" "0"
-        Option "OffTime" "0"
-      EndSection
-    mode: "0644"
-  notify: restart desktop
-
-- name: Commands over SSH use the desktop's screen
+- name: Programs started over SSH use the desktop's screen, and find the keyring
   ansible.builtin.lineinfile:
     path: /etc/environment
-    regexp: ^DISPLAY=
-    line: DISPLAY=:0
+    regexp: "^{{ item.name }}="
+    line: "{{ item.name }}={{ item.value }}"
+  loop:
+    - { name: DISPLAY, value: ":10" }
+    - { name: XDG_CURRENT_DESKTOP, value: XFCE }
+  loop_control: { label: "{{ item.name }}" }
 
-- name: VNC view of the same screen, on localhost only (reach it through SSH)
-  ansible.builtin.copy:
-    dest: /etc/systemd/system/x11vnc.service
-    content: |
-      # Managed by Ansible (workstation)
-      [Unit]
-      Description=VNC view of display :0 (localhost only)
-      After=lightdm.service
-      [Service]
-      User={{ workstation_user }}
-      ExecStart=/usr/bin/x11vnc -display :0 -auth /home/{{ workstation_user }}/.Xauthority -localhost -nopw -forever -shared -noxdamage -rfbport 5900
-      Restart=always
-      RestartSec=5
-      [Install]
-      WantedBy=graphical.target
-    mode: "0644"
-  notify: restart x11vnc
-
-- name: VNC service enabled
-  ansible.builtin.systemd_service:
-    name: x11vnc
-    enabled: true
-    daemon_reload: true
-
-# xrdp checks the login with PAM, then shows the x11vnc view above. So RDP is the agents' own
-# screen, not a second session.
-- name: Remote Desktop server
+- name: Remote Desktop server, with sound
   ansible.builtin.apt:
-    name: xrdp
-    install_recommends: false # xorgxrdp is only for separate sessions
+    name: [xrdp, xorgxrdp, pipewire-module-xrdp]
+    install_recommends: false
 
-- name: Remote Desktop shows the desktop on display :0
+- name: Remote Desktop config (read on every connection)
   ansible.builtin.copy:
     dest: /etc/xrdp/xrdp.ini
     content: |
@@ -166,6 +113,7 @@
       tcp_nodelay=true
       tcp_keepalive=true
       allow_channels=true
+      allow_multimon=true
       bitmap_cache=true
       bitmap_compression=true
       bulk_compression=true
@@ -202,35 +150,117 @@
       [Channels]
       drdynvc=true
       cliprdr=true
-      rdpdr=false
-      rdpsnd=false
+      rdpsnd=true
+      rdpdr=false # Ubuntu builds xrdp without FUSE, so the client's drives can't show up
       rail=false
-      # The only entry. pam* makes sesman check the Linux password first (x11vnc itself has none).
+      # The only entry: the session that dev-desktop.service starts at boot.
       [dev]
       name=dev
-      lib=libvnc.so
-      ip=127.0.0.1
-      port=5900
+      lib=libxup.so
       username=ask
       password=ask
-      pamusername=same
-      pampassword=same
+      port=-1
+      code=20
     mode: "0644"
-  notify: restart xrdp
 
 - name: No root login over Remote Desktop
   ansible.builtin.lineinfile:
     path: /etc/xrdp/sesman.ini
     regexp: ^AllowRootLogin=
-    line: AllowRootLogin=false
-  notify: restart xrdp
+    line: AllowRootLogin=false # read when sesman starts, so after a reboot
+
+- name: The session is Xfce, and text scales with the screen
+  ansible.builtin.copy:
+    src: "{{ item.src }}"
+    dest: "{{ item.dest }}"
+    mode: "0755"
+  loop:
+    - { src: startwm.sh, dest: /etc/xrdp/startwm.sh }
+    - { src: scale-with-screen.sh, dest: /usr/local/bin/scale-with-screen }
+  loop_control: { label: "{{ item.dest }}" }
+
+- name: Text scaling starts with the session
+  ansible.builtin.copy:
+    dest: /etc/xdg/autostart/scale-with-screen.desktop
+    content: |
+      [Desktop Entry]
+      Type=Application
+      Name=Scale text with the screen
+      Exec=/usr/local/bin/scale-with-screen
+      NoDisplay=true
+    mode: "0644"
+
+- name: Folders for the service overrides
+  ansible.builtin.file:
+    path: /etc/systemd/system/{{ item }}.service.d
+    state: directory
+    mode: "0755"
+  loop: [xrdp, xrdp-sesman]
+
+# xrdp-sesman 0.10.1 forgets running desktops when it restarts: the next login would get a second,
+# empty desktop. So nothing may restart it (package updates apply at the next reboot), and if it
+# crashes, the desktop it lost is closed and dev-desktop.timer starts a new one.
+- name: Remote Desktop server only restarts with the machine (it takes the session manager along)
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/xrdp.service.d/restart.conf
+    content: |
+      # Managed by Ansible (workstation)
+      [Unit]
+      RefuseManualStop=yes
+    mode: "0644"
+
+- name: Session manager only restarts with the machine
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/xrdp-sesman.service.d/restart.conf
+    content: |
+      # Managed by Ansible (workstation)
+      [Unit]
+      RefuseManualStop=yes
+      [Service]
+      ExecStartPre=-/usr/bin/pkill -u {{ workstation_user }} -x Xorg
+      Restart=on-failure
+      RestartSec=2
+    mode: "0644"
+
+- name: The desktop starts at boot, and again after a logout
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/{{ item.name }}
+    content: "{{ item.content }}"
+    mode: "0644"
+  loop:
+    - name: dev-desktop.service
+      content: |
+        # Managed by Ansible (workstation)
+        [Unit]
+        Description=Desktop session for Remote Desktop and agents
+        After=xrdp-sesman.service network-online.target
+        Requires=xrdp-sesman.service
+        [Service]
+        Type=oneshot
+        User={{ workstation_user }}
+        # Never ask for a session that exists: that crashes xrdp-sesman 0.10.1.
+        ExecCondition=/bin/sh -c '! pgrep -u {{ workstation_user }} -x Xorg'
+        ExecStart=/usr/bin/xrdp-sesrun -t Xorg -g {{ workstation_resolution }}
+    - name: dev-desktop.timer
+      content: |
+        # Managed by Ansible (workstation)
+        [Unit]
+        Description=Keep a desktop session running
+        [Timer]
+        OnBootSec=10
+        OnUnitInactiveSec=30
+        AccuracySec=5
+        [Install]
+        WantedBy=timers.target
+  loop_control: { label: "{{ item.name }}" }
 
 - name: Remote Desktop enabled
   ansible.builtin.systemd_service:
     name: "{{ item }}"
     enabled: true
     state: started
-  loop: [xrdp-sesman, xrdp]
+    daemon_reload: true
+  loop: [xrdp-sesman, xrdp, dev-desktop.timer]
 
 - name: Apt repo keys
   ansible.builtin.get_url:
