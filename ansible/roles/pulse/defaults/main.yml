@@ -14,3 +14,7 @@ pulse_pve_user: pulse@pve
 pulse_pve_token: watch
 pulse_no_agent_role: HomelabVMAudit
 pulse_no_agent_vmids: "{{ homelab_hosts.values() | selectattr('os', 'equalto', 'windows') | map(attribute='vmid') | sort }}"
+
+# No memory alerts for these: Pulse only sees how much RAM Proxmox has handed out, which stays
+# near 100% (docs/pulse.md). Their other alerts stay on.
+pulse_no_memory_alerts: [dash, dc01, lab-win11, opnsense, watch]

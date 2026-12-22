@@ -176,3 +176,43 @@
          != (pve_fingerprint.stdout | trim | replace(':', '') | lower)
   changed_when: true
   no_log: true
+
+# --- Alerts (kept in /data) ------------------------------------------------------------------
+# A key left out of the update keeps its value, but `overrides` is replaced whole, so changes
+# made on the page are read first and sent back. Keys are <connection>:<node>:<vmid>.
+- name: Alert settings Pulse has
+  ansible.builtin.uri:
+    url: http://127.0.0.1:{{ pulse_port }}/api/alerts/config
+    user: admin
+    password: "{{ lookup('env', 'PULSE_ADMIN_PASSWORD') }}"
+    force_basic_auth: true
+  register: pulse_alerts
+  when: not ansible_check_mode
+  no_log: true
+
+- name: No memory alerts where the reading means nothing
+  vars:
+    have: "{{ pulse_alerts.json.overrides | default({}, true) }}"
+    want: >-
+      {%- set o = {} -%}
+      {%- for h in pulse_no_memory_alerts -%}
+      {%- set _ = o.update({'pve:pve:' ~ homelab_hosts[h].vmid: {'memory': {'trigger': 0, 'clear': 0}}}) -%}
+      {%- endfor -%}
+      {{ o }}
+    already_off: >-
+      {{ have | dict2items | selectattr('value.memory.trigger', 'defined')
+         | selectattr('value.memory.trigger', 'equalto', 0) | map(attribute='key') | list }}
+  ansible.builtin.uri:
+    url: http://127.0.0.1:{{ pulse_port }}/api/alerts/config
+    method: PUT
+    user: admin
+    password: "{{ lookup('env', 'PULSE_ADMIN_PASSWORD') }}"
+    force_basic_auth: true
+    body_format: json
+    body:
+      overrides: "{{ have | combine(want, recursive=true) }}"
+  when:
+    - not ansible_check_mode
+    - want.keys() | difference(already_off) | length > 0
+  changed_when: true
+  no_log: true
