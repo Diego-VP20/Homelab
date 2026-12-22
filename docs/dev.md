@@ -23,14 +23,24 @@ Over the [admin VPN](opnsense.md#admin-vpn-wireguard). The client config needs `
 ssh d@10.20.0.10
 ```
 
-To see the desktop, open an SSH tunnel and point a VNC viewer at `localhost:5900`:
+To see the desktop, use Remote Desktop (`mstsc` on Windows, Remmina or FreeRDP on Linux) with
+`10.20.0.10`, port 3389, user `d`. The first connection warns about the certificate, because the
+machine made it itself.
+
+RDP, VNC and the Proxmox console all show the one screen the agents use, so you see their clicks
+and they see yours. It stays at 1920x1080 whatever the size of your window. Copy and paste works for
+text with Western European characters only; there is no sound.
+
+Leave the desktop's keyboard layout on US. Your own layout is translated on the way in (tested with
+UK and Spanish), and setting it here as well breaks some keys.
+
+VNC only answers on the machine itself, so it needs a tunnel, then a viewer at `localhost:5900`:
 
 ```bash
 ssh -L 5900:localhost:5900 d@10.20.0.10
 ```
 
-The Proxmox console shows the same screen. `d` has passwordless sudo; the password is only for the
-Proxmox console:
+`d` has passwordless sudo. The password is for Remote Desktop and the Proxmox console:
 
 ```bash
 mise exec -- sops -d --extract '["DEV_ADMIN_PASSWORD"]' secrets.sops.yaml

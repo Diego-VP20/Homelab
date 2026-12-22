@@ -19,7 +19,7 @@
     update_cache: true
   register: desktop_packages
 
-- name: Console password (Proxmox console only; SSH stays key-only)
+- name: Password for the Proxmox console and Remote Desktop (SSH stays key-only)
   # Hashed on the VM by chpasswd, so the controller needs no passlib. Same value on every run.
   ansible.builtin.command: chpasswd
   args:
@@ -141,6 +141,96 @@
     name: x11vnc
     enabled: true
     daemon_reload: true
+
+# xrdp checks the login with PAM, then shows the x11vnc view above. So RDP is the agents' own
+# screen, not a second session.
+- name: Remote Desktop server
+  ansible.builtin.apt:
+    name: xrdp
+    install_recommends: false # xorgxrdp is only for separate sessions
+
+- name: Remote Desktop shows the desktop on display :0
+  ansible.builtin.copy:
+    dest: /etc/xrdp/xrdp.ini
+    content: |
+      # Managed by Ansible (workstation)
+      [Globals]
+      ini_version=1
+      fork=true
+      port=3389
+      security_layer=tls
+      certificate=/etc/xrdp/cert.pem
+      key_file=/etc/xrdp/key.pem
+      ssl_protocols=TLSv1.2, TLSv1.3
+      autorun=dev
+      tcp_nodelay=true
+      tcp_keepalive=true
+      allow_channels=true
+      bitmap_cache=true
+      bitmap_compression=true
+      bulk_compression=true
+      max_bpp=32
+      use_fastpath=both
+      new_cursors=true
+      ls_title=dev
+      ls_top_window_bg_color=003057
+      ls_bg_color=f0f0f0
+      ls_width=350
+      ls_height=360
+      ls_logo_transform=scale
+      ls_logo_width=250
+      ls_logo_height=110
+      ls_logo_x_pos=55
+      ls_logo_y_pos=35
+      ls_label_x_pos=30
+      ls_label_width=68
+      ls_input_x_pos=110
+      ls_input_width=210
+      ls_input_y_pos=158
+      ls_btn_ok_x_pos=142
+      ls_btn_ok_y_pos=308
+      ls_btn_ok_width=85
+      ls_btn_ok_height=30
+      ls_btn_cancel_x_pos=237
+      ls_btn_cancel_y_pos=308
+      ls_btn_cancel_width=85
+      ls_btn_cancel_height=30
+      [Logging]
+      LogFile=xrdp.log
+      LogLevel=INFO
+      EnableSyslog=true
+      [Channels]
+      drdynvc=true
+      cliprdr=true
+      rdpdr=false
+      rdpsnd=false
+      rail=false
+      # The only entry. pam* makes sesman check the Linux password first (x11vnc itself has none).
+      [dev]
+      name=dev
+      lib=libvnc.so
+      ip=127.0.0.1
+      port=5900
+      username=ask
+      password=ask
+      pamusername=same
+      pampassword=same
+    mode: "0644"
+  notify: restart xrdp
+
+- name: No root login over Remote Desktop
+  ansible.builtin.lineinfile:
+    path: /etc/xrdp/sesman.ini
+    regexp: ^AllowRootLogin=
+    line: AllowRootLogin=false
+  notify: restart xrdp
+
+- name: Remote Desktop enabled
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    enabled: true
+    state: started
+  loop: [xrdp-sesman, xrdp]
 
 - name: Apt repo keys
   ansible.builtin.get_url:
