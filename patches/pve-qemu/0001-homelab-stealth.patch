@@ -15,13 +15,13 @@
  
 +/*
 + * swtpm answers TPM2_GetCapability(TPM_PROPERTIES) with manufacturer "IBM" and vendor string
-+ * "SW   TPM". Report a Nuvoton NPCT75x, as in Dell machines. Only plain responses (no
++ * "SW   TPM". Report an Infineon SLB9670. Only plain responses (no
 + * sessions) are changed: nothing signs or authenticates those.
 + */
 +static void homelab_stealth_tpm(const uint8_t *in, uint32_t in_len,
 +                                uint8_t *out, uint32_t len)
 +{
-+    static const char val[5][5] = { "NTC", "NPCT", "75x ", "", "rls " };
++    static const char val[5][5] = { "IFX", "SLB9", "670", "", "" };
 +    uint32_t i, count;
 +
 +    if (!homelab_stealth_on() || in_len < 14 || len < 19 ||
@@ -340,18 +340,19 @@
  #include "qapi/error.h"
  #include "qemu/module.h"
  #include "hw/pci/msix.h"
-@@ -78,6 +79,16 @@
+@@ -78,6 +79,17 @@
          return;
      }
  
 +    if (homelab_stealth_on()) {
++        uint8_t ssvid = pci_find_capability(d, PCI_CAP_ID_SSVID);
++
 +        /* Intel ICH9 root ports 1-6, matching the emulated ICH9 chipset. */
 +        pci_config_set_vendor_id(d->config, PCI_VENDOR_ID_INTEL);
 +        pci_config_set_device_id(d->config,
 +                                 0x2940 + 2 * MIN(PCI_FUNC(d->devfn), 5));
-+        pci_set_word(d->config + rpc->ssvid_offset + PCI_SSVID_VENDOR_ID,
-+                     0x1028);
-+        pci_set_word(d->config + rpc->ssvid_offset + PCI_SSVID_DEVICE_ID, 0x073a);
++        pci_set_word(d->config + ssvid + PCI_SSVID_VENDOR_ID, 0x1028); /* Dell */
++        pci_set_word(d->config + ssvid + PCI_SSVID_DEVICE_ID, 0x073a);
 +    }
 +
      /*
@@ -417,7 +418,7 @@
          break;
      case TPM_TIS_REG_DID_VID:
 -        val = (TPM_TIS_TPM_DID << 16) | TPM_TIS_TPM_VID;
-+        val = homelab_stealth_on() ? 0x00fc1050 /* Nuvoton NPCT75x */ :
++        val = homelab_stealth_on() ? 0x001b15d1 /* Infineon SLB9670 */ :
 +              (TPM_TIS_TPM_DID << 16) | TPM_TIS_TPM_VID;
          break;
      case TPM_TIS_REG_RID:
