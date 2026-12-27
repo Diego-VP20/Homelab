@@ -9,7 +9,7 @@
  
  #define TYPE_TPM_EMULATOR "tpm-emulator"
  OBJECT_DECLARE_SIMPLE_TYPE(TPMEmulator, TPM_EMULATOR)
-@@ -170,6 +172,36 @@
+@@ -170,6 +172,39 @@
      return 0;
  }
  
@@ -18,16 +18,19 @@
 + * "SW   TPM". Report an Infineon SLB9670. Only plain responses (no
 + * sessions) are changed: nothing signs or authenticates those.
 + */
-+static void homelab_stealth_tpm(const uint8_t *in, uint32_t in_len,
-+                                uint8_t *out, uint32_t len)
++static bool homelab_stealth_tpm_wants(const uint8_t *in, uint32_t in_len)
++{
++    return homelab_stealth_on() && in_len >= 14 &&
++           lduw_be_p(in) == 0x8001 /* TPM_ST_NO_SESSIONS */ &&
++           ldl_be_p(in + 6) == 0x17a /* TPM2_CC_GetCapability */;
++}
++
++static void homelab_stealth_tpm_rewrite(uint8_t *out, uint32_t len)
 +{
 +    static const char val[5][5] = { "IFX", "SLB9", "670", "", "" };
 +    uint32_t i, count;
 +
-+    if (!homelab_stealth_on() || in_len < 14 || len < 19 ||
-+        lduw_be_p(in) != 0x8001 /* TPM_ST_NO_SESSIONS */ ||
-+        ldl_be_p(in + 6) != 0x17a /* TPM2_CC_GetCapability */ ||
-+        ldl_be_p(out + 6) != 0 /* TPM_RC_SUCCESS */ ||
++    if (len < 19 || ldl_be_p(out + 6) != 0 /* TPM_RC_SUCCESS */ ||
 +        ldl_be_p(out + 11) != 6 /* TPM_CAP_TPM_PROPERTIES */) {
 +        return;
 +    }
@@ -46,11 +49,22 @@
  static int tpm_emulator_unix_tx_bufs(TPMEmulator *tpm_emu,
                                       const uint8_t *in, uint32_t in_len,
                                       uint8_t *out, uint32_t out_len,
-@@ -225,6 +257,8 @@
+@@ -177,6 +212,8 @@
+                                      Error **errp)
+ {
+     bool is_selftest = false;
++    /* Checked now: in and out can be the same buffer. */
++    bool stealth_rewrite = homelab_stealth_tpm_wants(in, in_len);
+     Error *local_err = NULL;
+     uint32_t to_read;
+     ssize_t ret;
+@@ -225,6 +262,10 @@
          return -1;
      }
  
-+    homelab_stealth_tpm(in, in_len, out, to_read);
++    if (stealth_rewrite) {
++        homelab_stealth_tpm_rewrite(out, to_read);
++    }
 +
      if (is_selftest) {
          *selftest_done = tpm_cmd_get_errcode(out) == 0;
