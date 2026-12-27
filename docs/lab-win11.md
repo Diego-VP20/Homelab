@@ -42,7 +42,7 @@ Run these on the Proxmox host unless they say otherwise.
    TPM 2.0, SATA disk, Intel e1000e NIC with a Dell MAC, Dell SMBIOS type 1, no balloon, no
    tablet, no guest agent.
 2. `roles/lab_win11` (Ansible, root SSH on the host) does what the API token can't:
-   - sets the QEMU `args` (`lab_win11_args`): hypervisor CPUID bit off, KVM signature off,
+   - sets the QEMU `args` (`lab_win11_args`): hypervisor CPUID bit off, VT-x off, KVM signature off,
      Dell BIOS/board/CPU/RAM SMBIOS, ACPI OEM ID `DELL`/`CBX3`, disk model, serial and
      firmware, Dell NIC subsystem ID, S3/S4 sleep states, the switch for our
        [QEMU patch](../patches/pve-qemu/README.md); and turns off `vmgenid`;
@@ -87,19 +87,18 @@ Dell BIOS 2.38.0 and board 060K5C, the Xeon Gold 6128 with its caches, a Samsung
 with part numbers and serials, an Intel 82574L NIC with a Dell MAC, a CPU fan, probes and a
 thermal zone, hibernate, Secure Boot and no VirtIO/QEMU drivers, services or devices.
 
-On 2026-12-17, before our QEMU patch, [pafish](https://github.com/a0rtega/pafish) 0.6 flagged only
-CPU timing and [al-khaser](https://github.com/ayoubfaouzi/al-khaser) 1.1.0 had 5 VM-related hits:
-WAET, QEMU's ACPI names, the Red Hat PCI bridges, CPU timing. The [patch](../patches/pve-qemu/README.md)
-removes all of those except the timing. That was tested with a small Linux guest, not yet with
-these tools in Windows.
+On 2026-12-27, with the QEMU patch, [pafish](https://github.com/a0rtega/pafish) 0.6 flagged only CPU
+timing as a VM sign, and so did [al-khaser](https://github.com/ayoubfaouzi/al-khaser) 1.1.0, apart
+from two checks that also fail on real PCs: "ACPI table strings" (wants five device names in every
+single table) and "Hyper-V global objects" (`VDRVROOT` is part of Windows 11).
 
 | Signal | Why |
 | --- | --- |
 | CPU timing (RDTSC around CPUID) | KVM must intercept CPUID; a timing check sees the extra time. Needs a patched host kernel, which would affect every VM. |
 | QEMU's ACPI code by structure, not by name | Detectors written against hardened QEMU (VMAware) recognise the way its tables are built. Common malware doesn't look. |
-| No real GPU ("Microsoft Basic Display Adapter") and no sound device | Needs a passed-through GPU. |
+| No real GPU ("Microsoft Basic Display Adapter") | Needs a passed-through GPU. |
 | A 2007 chipset (Q35/ICH9) and 6 cores without Hyper-Threading in a 2017 Dell | Fixed by QEMU's q35 machine. Only a check for this exact model would notice. |
-| TPM certificate issued by `swtpm`; boot splash and EDK II strings in the firmware | Outside QEMU: swtpm and Proxmox's OVMF build. |
+| TPM certificate issued by `swtpm`; boot splash and EDK II strings in the firmware | Outside QEMU: swtpm and Proxmox's OVMF build. The registry copy of the firmware name is replaced at startup. |
 | Fresh-install traits (no browser history, few programs, short uptime) | Use it like a normal PC; that is the part no hypervisor can fake. |
 
 A sample that still refuses to run is one for a spare physical PC.

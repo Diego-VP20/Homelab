@@ -3,6 +3,7 @@
   ansible.builtin.command: dpkg-query -W -f '${Version}' pve-qemu-kvm
   register: qemu
   changed_when: false
+  check_mode: false
 
 - name: Host runs the patched QEMU this repo pins
   ansible.builtin.assert:
@@ -15,6 +16,7 @@
   ansible.builtin.command: qm config {{ lab_win11.vmid }}
   register: cfg
   changed_when: false
+  check_mode: false
 
 - name: Folder for the VM's firmware extras
   ansible.builtin.file:
