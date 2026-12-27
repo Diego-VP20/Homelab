@@ -179,11 +179,14 @@
 {{ rule(213, 'lan', 'block', 'Servers: no SMTPS to the internet', 'any', 'any', 'TCP', '465', log=1) }}
 {{ rule(214, 'lan', 'block', 'Servers: no mail submission to the internet', 'any', 'any', 'TCP', '587', log=1) }}
 {{ rule(220, 'lan', 'pass', 'Servers: internet', 'lan', 'any') }}
-{# Lab (isolated Windows VM): DNS and internet, nothing private, not even the proxy. #}
-{{ rule(300, 'opt1', 'pass', 'Lab: DNS on the firewall', 'opt1', '(self)', 'TCP/UDP', '53') }}
-{{ rule(301, 'opt1', 'block', 'Lab: nothing else on the firewall', 'any', '(self)', log=1) }}
+{# Lab (malware-analysis VM): internet only. Nothing private, not even our DNS (it knows every
+   server's name), and no ports malware uses to spam or spread from our address. #}
+{{ rule(301, 'opt1', 'block', 'Lab: nothing on the firewall', 'any', '(self)', log=1) }}
 {{ rule(302, 'opt1', 'block', 'Lab: never home LAN, servers or VPN', 'any', 'PRIVATE_NETS', log=1) }}
-{{ rule(310, 'opt1', 'pass', 'Lab: internet', 'opt1', 'any') }}
+{% for port in [22, 23, 25, 135, 139, 445, 465, 587, 3389] %}
+{{ rule(303 + loop.index0, 'opt1', 'block', 'Lab: no outbound port ' ~ port, 'any', 'any', 'TCP', port | string, log=1) }}
+{% endfor %}
+{{ rule(315, 'opt1', 'pass', 'Lab: internet', 'opt1', 'any') }}
 {# Dev (D.'s work machine, runs agents): internet and the reverse proxy, nothing else private. #}
 {{ rule(320, 'opt3', 'pass', 'Dev: DNS on the firewall', 'opt3', '(self)', 'TCP/UDP', '53') }}
 {{ rule(321, 'opt3', 'pass', 'Dev: reverse proxy (http)', 'opt3', '(self)', 'TCP', '80') }}
