@@ -247,6 +247,50 @@
      /* device present, functioning, decoding, not shown in UI */
      aml_append(dev, aml_name_decl("_STA", aml_int(0xB)));
      crs = aml_resource_template();
+--- a/hw/audio/hda-codec.c
++++ b/hw/audio/hda-codec.c
+@@ -18,6 +18,7 @@
+  */
+ 
+ #include "qemu/osdep.h"
++#include "hw/homelab-stealth.h"
+ #include "hw/pci/pci.h"
+ #include "hw/core/qdev-properties.h"
+ #include "intel-hda.h"
+@@ -445,6 +446,15 @@
+     }
+ }
+ 
++/* Report Dell's SigmaTel STAC9221 instead of QEMU's codec: real, no Windows 11 driver to load. */
++static uint32_t homelab_stealth_codec_id(uint32_t id, bool subsystem)
++{
++    if (!homelab_stealth_on() || id >> 16 != QEMU_HDA_ID_VENDOR) {
++        return id;
++    }
++    return subsystem ? 0x1028073a : 0x83847680;
++}
++
+ static void hda_audio_command(HDACodecDevice *hda, uint32_t nid, uint32_t data)
+ {
+     HDAAudioState *a = HDA_AUDIO(hda);
+@@ -477,10 +487,15 @@
+         if (param == NULL) {
+             goto fail;
+         }
+-        hda_codec_response(hda, true, param->val);
++        response = param->val;
++        if (payload == AC_PAR_VENDOR_ID || payload == AC_PAR_SUBSYSTEM_ID) {
++            response = homelab_stealth_codec_id(response,
++                                                payload == AC_PAR_SUBSYSTEM_ID);
++        }
++        hda_codec_response(hda, true, response);
+         break;
+     case AC_VERB_GET_SUBSYSTEM_ID:
+-        hda_codec_response(hda, true, a->desc->iid);
++        hda_codec_response(hda, true, homelab_stealth_codec_id(a->desc->iid, true));
+         break;
+ 
+     /* all functions */
 --- a/hw/display/vga-pci.c
 +++ b/hw/display/vga-pci.c
 @@ -25,6 +25,7 @@

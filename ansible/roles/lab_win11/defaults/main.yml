@@ -38,6 +38,7 @@ lab_win11_ssdt_file: /var/lib/homelab/lab-win11-ssdt.aml # ACPI thermal zone
 # SMBIOS type 1 is set by tofu (smbios block); these add types 0, 2, 4 and 17 plus the file
 # above, the ACPI OEM IDs and thermal zone, the SATA SSD's model/serial/firmware, a Dell
 # subsystem ID on the NIC, and S3/S4 sleep states (Proxmox turns them off; real PCs have them).
+# The sound chip plays into nothing; it sits on the controller Proxmox always adds to q35 VMs.
 # The fw_cfg entry turns on our QEMU patch (patches/pve-qemu); stock QEMU ignores it.
 lab_win11_args: >-
   -cpu host,-hypervisor,kvm=off,-cet-ibt,-cet-ss
@@ -55,4 +56,6 @@ lab_win11_args: >-
   -acpitable file={{ lab_win11_ssdt_file }}
   -global ICH9-LPC.disable_s3=0
   -global ICH9-LPC.disable_s4=0
+  -audiodev none,id=snd0
+  -device hda-duplex,bus=audio0.0,audiodev=snd0
   -fw_cfg name=opt/org.homelab/stealth,string=on

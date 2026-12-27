@@ -22,6 +22,7 @@ Every change depends on one switch in the VM's `args`:
 | PCIe root ports, PCI bridges | Red Hat `1b36:000c`, `1b36:0001` | Intel ICH9 `8086:2940`-`2946`, Intel 21154 `8086:b154` |
 | Subsystem ID of the emulated Intel devices | `1af4:1100` | Dell `1028:073a` |
 | Display | `1234:1111` | ATI ES1000 `1002:515e`, Dell subsystem |
+| Sound chip | `1af4:0022` | SigmaTel STAC9221 `8384:7680`, Dell subsystem |
 | TPM | "IBM", "SW TPM" | Infineon SLB9670 |
 
 The display keeps QEMU's own ID until the OS takes over ACPI and gets it back on every reset: the
