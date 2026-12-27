@@ -47,6 +47,12 @@ $enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($cleanup.ToSt
 Register-ScheduledTask RemoveGhostDevices -Action (New-ScheduledTaskAction -Execute powershell.exe -Argument "-NoProfile -EncodedCommand $enc") `
   -Trigger (New-ScheduledTaskTrigger -AtStartup) -User SYSTEM -RunLevel Highest -Force
 
+# Windows copies the firmware's vendor string, "Proxmox distribution of EDK II", into the
+# registry at every boot. Put a Dell's value there instead.
+$bios = 'reg add HKLM\HARDWARE\DESCRIPTION\System /v SystemBiosVersion /t REG_MULTI_SZ /d "DELL   - 1072009\0{{ lab_win11.identity.bios_version }}\0American Megatrends - 5000E" /f'
+Register-ScheduledTask FirmwareInfo -Action (New-ScheduledTaskAction -Execute cmd.exe -Argument "/c $bios") `
+  -Trigger (New-ScheduledTaskTrigger -AtStartup) -User SYSTEM -RunLevel Highest -Force
+
 # One-shot startup task: activate (the key is already installed then), delete itself, power off.
 $finish = 'cscript //B C:\Windows\System32\slmgr.vbs /ato; schtasks /Delete /TN FinishSetup /F; shutdown /s /t 5'
 $action = New-ScheduledTaskAction -Execute powershell.exe -Argument "-NoProfile -Command `"Start-Sleep 60; $finish`""
