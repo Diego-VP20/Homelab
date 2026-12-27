@@ -1,3 +1,4 @@
+# IPv6 off: Linux gives every bridge a link-local address, so VMs could talk to the host.
 - name: Internal bridges without uplink or host IP
   ansible.builtin.blockinfile:
     path: /etc/network/interfaces
@@ -11,6 +12,7 @@
       	bridge-ports none
       	bridge-stp off
       	bridge-fd 0
+      	post-up echo 1 > /proc/sys/net/ipv6/conf/{{ name }}/disable_ipv6
 
       {% endfor %}
   notify: reload network
