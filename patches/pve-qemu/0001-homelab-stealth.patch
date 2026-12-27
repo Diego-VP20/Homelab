@@ -1,17 +1,77 @@
---- /dev/null
-+++ b/include/hw/homelab-stealth.h
-@@ -0,0 +1,8 @@
-+/* Homelab lab-VM anti-detection switch (off by default). */
-+#ifndef HW_HOMELAB_STEALTH_H
-+#define HW_HOMELAB_STEALTH_H
+--- a/backends/tpm/tpm_emulator.c
++++ b/backends/tpm/tpm_emulator.c
+@@ -45,6 +45,8 @@
+ #include "chardev/char-fe.h"
+ #include "trace.h"
+ #include "qom/object.h"
++#include "qemu/bswap.h"
++#include "hw/homelab-stealth.h"
+ 
+ #define TYPE_TPM_EMULATOR "tpm-emulator"
+ OBJECT_DECLARE_SIMPLE_TYPE(TPMEmulator, TPM_EMULATOR)
+@@ -170,6 +172,39 @@
+     return 0;
+ }
+ 
++/*
++ * swtpm answers TPM2_GetCapability(TPM_PROPERTIES) with manufacturer "IBM" and vendor string
++ * "SW   TPM". Report an Infineon SLB9670. Only plain responses (no
++ * sessions) are changed: nothing signs or authenticates those.
++ */
++static bool homelab_stealth_tpm_wants(const uint8_t *in, uint32_t in_len)
++{
++    return homelab_stealth_on() && in_len >= 14 &&
++           lduw_be_p(in) == 0x8001 /* TPM_ST_NO_SESSIONS */ &&
++           ldl_be_p(in + 6) == 0x17a /* TPM2_CC_GetCapability */;
++}
 +
-+/* osdep.h (included first by every .c) provides bool. */
-+bool homelab_stealth_on(void);
++static void homelab_stealth_tpm_rewrite(uint8_t *out, uint32_t len)
++{
++    static const char val[5][5] = { "IFX", "SLB9", "670", "", "" };
++    uint32_t i, count;
 +
-+#endif
++    if (len < 19 || ldl_be_p(out + 6) != 0 /* TPM_RC_SUCCESS */ ||
++        ldl_be_p(out + 11) != 6 /* TPM_CAP_TPM_PROPERTIES */) {
++        return;
++    }
++    count = MIN(ldl_be_p(out + 15), (len - 19) / 8);
++    for (i = 0; i < count; i++) {
++        uint8_t *p = out + 19 + i * 8;
++        uint32_t prop = ldl_be_p(p);
++
++        /* TPM_PT_MANUFACTURER, TPM_PT_VENDOR_STRING_1..4 */
++        if (prop >= 0x105 && prop <= 0x109) {
++            memcpy(p + 4, val[prop - 0x105], 4);
++        }
++    }
++}
++
+ static int tpm_emulator_unix_tx_bufs(TPMEmulator *tpm_emu,
+                                      const uint8_t *in, uint32_t in_len,
+                                      uint8_t *out, uint32_t out_len,
+@@ -177,6 +212,8 @@
+                                      Error **errp)
+ {
+     bool is_selftest = false;
++    /* Checked now: in and out can be the same buffer. */
++    bool stealth_rewrite = homelab_stealth_tpm_wants(in, in_len);
+     Error *local_err = NULL;
+     uint32_t to_read;
+     ssize_t ret;
+@@ -225,6 +262,10 @@
+         return -1;
+     }
+ 
++    if (stealth_rewrite) {
++        homelab_stealth_tpm_rewrite(out, to_read);
++    }
++
+     if (is_selftest) {
+         *selftest_done = tpm_cmd_get_errcode(out) == 0;
+     }
 --- a/hw/acpi/aml-build.c
 +++ b/hw/acpi/aml-build.c
-@@ -34,6 +34,10 @@
+@@ -34,6 +34,11 @@
  #include "hw/pci/pci_bridge.h"
  #include "hw/acpi/acpi_aml_interface.h"
  #include "qemu/cutils.h"
@@ -19,10 +79,11 @@
 +#include "qemu/config-file.h"
 +#include "qemu/option_int.h"
 +#include "hw/homelab-stealth.h"
++#include "system/reset.h"
  #include "hw/core/cpu.h"
  #include "hw/acpi/wdat.h"
  
-@@ -1735,6 +1739,32 @@
+@@ -1735,6 +1740,62 @@
      return var;
  }
  
@@ -52,10 +113,40 @@
 +    return cached == 1;
 +}
 +
++static PCIDevice *homelab_vga;
++
++static void homelab_stealth_vga_reset(void *opaque)
++{
++    pci_config_set_vendor_id(homelab_vga->config, PCI_VENDOR_ID_QEMU);
++    pci_config_set_device_id(homelab_vga->config, PCI_DEVICE_ID_QEMU_VGA);
++}
++
++void homelab_stealth_hide_vga(PCIDevice *vga)
++{
++    if (!homelab_stealth_on() || homelab_vga) {
++        return;
++    }
++    homelab_vga = vga;
++    /* Dell's onboard ATI ES1000: a real card that has no Windows 11 driver to load. */
++    pci_set_word(vga->config + PCI_SUBSYSTEM_VENDOR_ID, 0x1028);
++    pci_set_word(vga->config + PCI_SUBSYSTEM_ID, 0x020b);
++    /* The ID changes at runtime: don't compare it when a RAM snapshot is loaded. */
++    pci_set_long(vga->cmask + PCI_VENDOR_ID, 0);
++    qemu_register_reset(homelab_stealth_vga_reset, NULL);
++}
++
++void homelab_stealth_os_started(void)
++{
++    if (homelab_vga) {
++        pci_config_set_vendor_id(homelab_vga->config, 0x1002);
++        pci_config_set_device_id(homelab_vga->config, 0x515e);
++    }
++}
++
  void acpi_table_begin(AcpiTable *desc, GArray *array)
  {
  
-@@ -1754,11 +1784,19 @@
+@@ -1754,11 +1815,19 @@
      build_append_int_noprefix(array, 0, 4); /* Length */
      build_append_int_noprefix(array, desc->rev, 1); /* Revision */
      build_append_int_noprefix(array, 0, 1); /* Checksum */
@@ -79,6 +170,102 @@
      build_append_int_noprefix(array, 1, 4); /* Creator Revision */
  }
  
+@@ -2488,7 +2557,8 @@
+     /* ACPI1.0: INT_MODEL, ACPI2.0+: Reserved */
+     build_append_int_noprefix(tbl, f->int_model /* Multiple APIC */, 1);
+     /* Preferred_PM_Profile */
+-    build_append_int_noprefix(tbl, 0 /* Unspecified */, 1);
++    /* 0 = Unspecified, 3 = Workstation */
++    build_append_int_noprefix(tbl, homelab_stealth_on() ? 3 : 0, 1);
+     build_append_int_noprefix(tbl, f->sci_int, 2); /* SCI_INT */
+     build_append_int_noprefix(tbl, f->smi_cmd, 4); /* SMI_CMD */
+     build_append_int_noprefix(tbl, f->acpi_enable_cmd, 1); /* ACPI_ENABLE */
+--- a/hw/acpi/core.c
++++ b/hw/acpi/core.c
+@@ -34,6 +34,7 @@
+ #include "qemu/option.h"
+ #include "system/runstate.h"
+ #include "trace.h"
++#include "hw/homelab-stealth.h"
+ 
+ struct acpi_table_header {
+     uint16_t _length;         /* our length, not actual part of the hdr */
+@@ -460,6 +461,8 @@
+     case 2:
+         acpi_pm1_evt_write_en(ar, val);
+         ar->pm1.evt.update_sci(ar);
++        /* Only an OS enables ACPI events, and it does so before it scans PCI. */
++        homelab_stealth_os_started();
+         break;
+     }
+ }
+--- a/hw/acpi/cpu.c
++++ b/hw/acpi/cpu.c
+@@ -5,6 +5,7 @@
+ #include "qapi/error.h"
+ #include "qapi/qapi-events-acpi.h"
+ #include "trace.h"
++#include "hw/homelab-stealth.h"
+ #include "system/numa.h"
+ 
+ #define ACPI_CPU_SELECTOR_OFFSET_WR 0
+@@ -361,9 +362,11 @@
+         Aml *crs;
+ 
+         aml_append(cpu_ctrl_dev,
+-            aml_name_decl("_HID", aml_eisaid("PNP0A06")));
++            aml_name_decl("_HID",
++                aml_eisaid(homelab_stealth_on() ? "PNP0C02" : "PNP0A06")));
+         aml_append(cpu_ctrl_dev,
+-            aml_name_decl("_UID", aml_string("CPU Hotplug resources")));
++            aml_name_decl("_UID", homelab_stealth_on() ?
++                aml_int(0x13) : aml_string("CPU Hotplug resources")));
+         aml_append(cpu_ctrl_dev, aml_mutex(CPU_LOCK, 0));
+ 
+         assert((rs == AML_SYSTEM_IO) || (rs == AML_SYSTEM_MEMORY));
+--- a/hw/acpi/pcihp.c
++++ b/hw/acpi/pcihp.c
+@@ -42,6 +42,7 @@
+ #include "qom/qom-qobject.h"
+ #include "qobject/qnum.h"
+ #include "trace.h"
++#include "hw/homelab-stealth.h"
+ 
+ #define PCI_UP_BASE 0x0000
+ #define PCI_DOWN_BASE 0x0004
+@@ -688,9 +689,10 @@
+     Aml *dev, *crs;
+ 
+     dev = aml_device("PHPR");
+-    aml_append(dev, aml_name_decl("_HID", aml_string("PNP0A06")));
+-    aml_append(dev,
+-               aml_name_decl("_UID", aml_string("PCI Hotplug resources")));
++    aml_append(dev, aml_name_decl("_HID",
++        aml_string(homelab_stealth_on() ? "PNP0C02" : "PNP0A06")));
++    aml_append(dev, aml_name_decl("_UID",
++        homelab_stealth_on() ? aml_int(0x12) : aml_string("PCI Hotplug resources")));
+     /* device present, functioning, decoding, not shown in UI */
+     aml_append(dev, aml_name_decl("_STA", aml_int(0xB)));
+     crs = aml_resource_template();
+--- a/hw/display/vga-pci.c
++++ b/hw/display/vga-pci.c
+@@ -25,6 +25,7 @@
+  */
+ 
+ #include "qemu/osdep.h"
++#include "hw/homelab-stealth.h"
+ #include "hw/pci/pci_device.h"
+ #include "hw/core/qdev-properties.h"
+ #include "migration/vmstate.h"
+@@ -269,6 +270,8 @@
+ 
+         pci_register_bar(&d->dev, 2, PCI_BASE_ADDRESS_SPACE_MEMORY, &d->mmio);
+     }
++
++    homelab_stealth_hide_vga(dev);
+ }
+ 
+ static void pci_secondary_vga_realize(PCIDevice *dev, Error **errp)
 --- a/hw/i386/acpi-build.c
 +++ b/hw/i386/acpi-build.c
 @@ -21,6 +21,7 @@
@@ -89,7 +276,33 @@
  #include "qapi/error.h"
  #include "qobject/qnum.h"
  #include "acpi-build.h"
-@@ -2168,8 +2169,11 @@
+@@ -915,8 +916,10 @@
+         if (pm->smi_on_cpuhp) {
+             /* reserve SMI block resources, IO ports 0xB2, 0xB3 */
+             dev = aml_device("PCI0.SMI0");
+-            aml_append(dev, aml_name_decl("_HID", aml_eisaid("PNP0A06")));
+-            aml_append(dev, aml_name_decl("_UID", aml_string("SMI resources")));
++            aml_append(dev, aml_name_decl("_HID",
++                aml_eisaid(homelab_stealth_on() ? "PNP0C02" : "PNP0A06")));
++            aml_append(dev, aml_name_decl("_UID",
++                homelab_stealth_on() ? aml_int(0x10) : aml_string("SMI resources")));
+             crs = aml_resource_template();
+             aml_append(crs,
+                 aml_io(
+@@ -1134,8 +1137,10 @@
+ 
+     /* reserve GPE0 block resources */
+     dev = aml_device("GPE0");
+-    aml_append(dev, aml_name_decl("_HID", aml_string("PNP0A06")));
+-    aml_append(dev, aml_name_decl("_UID", aml_string("GPE0 resources")));
++    aml_append(dev, aml_name_decl("_HID",
++        aml_string(homelab_stealth_on() ? "PNP0C02" : "PNP0A06")));
++    aml_append(dev, aml_name_decl("_UID",
++        homelab_stealth_on() ? aml_int(0x11) : aml_string("GPE0 resources")));
+     /* device present, functioning, decoding, not shown in UI */
+     aml_append(dev, aml_name_decl("_STA", aml_int(0xB)));
+     crs = aml_resource_template();
+@@ -2168,8 +2173,11 @@
                         x86ms->oem_id, x86ms->oem_table_id, &pcms->cxl_devices_state);
      }
  
@@ -113,16 +326,24 @@
  #include "system/mshv.h"
  #include "system/whpx.h"
  #include "system/numa.h"
-@@ -236,7 +237,8 @@
-     assert(fw_cfg_dma_enabled(fw_cfg));
-     io_size = ROUND_UP(FW_CFG_CTL_SIZE, 4) + sizeof(dma_addr_t);
+@@ -224,8 +225,15 @@
+ void fw_cfg_add_acpi_dsdt(Aml *scope, FWCfgState *fw_cfg)
+ {
+     uint8_t io_size;
+-    Aml *dev = aml_device("FWCF");
+-    Aml *crs = aml_resource_template();
++    Aml *dev, *crs;
++
++    /* Only the firmware uses fw_cfg, and it finds it without ACPI. */
++    if (homelab_stealth_on()) {
++        return;
++    }
++
++    dev = aml_device("FWCF");
++    crs = aml_resource_template();
  
--    aml_append(dev, aml_name_decl("_HID", aml_string("QEMU0002")));
-+    aml_append(dev, aml_name_decl("_HID",
-+        aml_string(homelab_stealth_on() ? "DELL0002" : "QEMU0002")));
- 
-     /* device present, functioning, decoding, not shown in UI */
-     aml_append(dev, aml_name_decl("_STA", aml_int(0xB)));
+     /*
+      * when using port i/o, the 8-bit data register *always* overlaps
 --- a/hw/pci-bridge/gen_pcie_root_port.c
 +++ b/hw/pci-bridge/gen_pcie_root_port.c
 @@ -11,6 +11,7 @@
@@ -133,64 +354,107 @@
  #include "qapi/error.h"
  #include "qemu/module.h"
  #include "hw/pci/msix.h"
-@@ -78,6 +79,12 @@
+@@ -78,6 +79,17 @@
          return;
      }
  
 +    if (homelab_stealth_on()) {
-+        /* Intel-style PCIe root port instead of Red Hat 1b36:000c. */
++        uint8_t ssvid = pci_find_capability(d, PCI_CAP_ID_SSVID);
++
++        /* Intel ICH9 root ports 1-6, matching the emulated ICH9 chipset. */
 +        pci_config_set_vendor_id(d->config, PCI_VENDOR_ID_INTEL);
-+        pci_config_set_device_id(d->config, 0x1901);
++        pci_config_set_device_id(d->config,
++                                 0x2940 + 2 * MIN(PCI_FUNC(d->devfn), 5));
++        pci_set_word(d->config + ssvid + PCI_SSVID_VENDOR_ID, 0x1028); /* Dell */
++        pci_set_word(d->config + ssvid + PCI_SSVID_DEVICE_ID, 0x073a);
 +    }
 +
      /*
       * reserving IO space led to worse issues in 6.1, when this hunk was
       * introduced. (see commit: 211afe5c69b59). Keep this broken for 6.1
---- a/hw/display/vga-pci.c
-+++ b/hw/display/vga-pci.c
-@@ -25,6 +25,7 @@
-  */
- 
- #include "qemu/osdep.h"
+--- a/hw/pci-bridge/pci_bridge_dev.c
++++ b/hw/pci-bridge/pci_bridge_dev.c
+@@ -32,6 +32,7 @@
+ #include "hw/pci/pci_bus.h"
+ #include "hw/core/hotplug.h"
+ #include "qom/object.h"
 +#include "hw/homelab-stealth.h"
- #include "hw/pci/pci_device.h"
- #include "hw/core/qdev-properties.h"
- #include "migration/vmstate.h"
-@@ -269,6 +270,14 @@
  
-         pci_register_bar(&d->dev, 2, PCI_BASE_ADDRESS_SPACE_MEMORY, &d->mmio);
-     }
+ #define TYPE_PCI_BRIDGE_DEV      "pci-bridge"
+ #define TYPE_PCI_BRIDGE_SEAT_DEV "pci-bridge-seat"
+@@ -61,6 +62,11 @@
+     Error *local_err = NULL;
+ 
+     pci_bridge_initfn(dev, TYPE_PCI_BUS);
++    if (homelab_stealth_on()) {
++        /* Intel 21154 PCI-to-PCI bridge instead of Red Hat 1b36:0001. */
++        pci_config_set_vendor_id(dev->config, PCI_VENDOR_ID_INTEL);
++        pci_config_set_device_id(dev->config, 0xb154);
++    }
+ 
+     if (bridge_dev->flags & (1 << PCI_BRIDGE_DEV_F_SHPC_REQ)) {
+         dev->config[PCI_INTERRUPT_PIN] = 0x1;
+--- a/hw/pci/pci.c
++++ b/hw/pci/pci.c
+@@ -52,6 +52,7 @@
+ #include "qapi/error.h"
+ #include "qemu/cutils.h"
+ #include "pci-internal.h"
++#include "hw/homelab-stealth.h"
+ 
+ #include "hw/xen/xen.h"
+ #include "hw/i386/kvm/xen_evtchn.h"
+@@ -975,6 +976,12 @@
+ 
+ static void pci_set_default_subsystem_id(PCIDevice *pci_dev)
+ {
++    if (homelab_stealth_on()) {
++        /* Dell Precision 7920 instead of 1af4:1100 (Red Hat, "QEMU Virtual Machine"). */
++        pci_set_word(pci_dev->config + PCI_SUBSYSTEM_VENDOR_ID, 0x1028);
++        pci_set_word(pci_dev->config + PCI_SUBSYSTEM_ID, 0x073a);
++        return;
++    }
+     pci_set_word(pci_dev->config + PCI_SUBSYSTEM_VENDOR_ID,
+                  pci_default_sub_vendor_id);
+     pci_set_word(pci_dev->config + PCI_SUBSYSTEM_ID,
+--- a/hw/tpm/tpm_tis_common.c
++++ b/hw/tpm/tpm_tis_common.c
+@@ -40,6 +40,7 @@
+ #include "trace.h"
+ 
+ #include "tpm_tis.h"
++#include "hw/homelab-stealth.h"
+ 
+ #define DEBUG_TIS 0
+ 
+@@ -428,7 +429,8 @@
+         val = s->loc[locty].iface_id;
+         break;
+     case TPM_TIS_REG_DID_VID:
+-        val = (TPM_TIS_TPM_DID << 16) | TPM_TIS_TPM_VID;
++        val = homelab_stealth_on() ? 0x001b15d1 /* Infineon SLB9670 */ :
++              (TPM_TIS_TPM_DID << 16) | TPM_TIS_TPM_VID;
+         break;
+     case TPM_TIS_REG_RID:
+         val = TPM_TIS_TPM_RID;
+--- /dev/null
++++ b/include/hw/homelab-stealth.h
+@@ -0,0 +1,18 @@
++/* Homelab lab-VM anti-detection switch (off by default). */
++#ifndef HW_HOMELAB_STEALTH_H
++#define HW_HOMELAB_STEALTH_H
 +
-+    if (homelab_stealth_on()) {
-+        /* Non-QEMU display id instead of 1234:1111. */
-+        pci_config_set_vendor_id(dev->config, 0x1028);  /* Dell */
-+        pci_config_set_device_id(dev->config, 0x0001);
-+        pci_set_word(dev->config + PCI_SUBSYSTEM_VENDOR_ID, 0x1028);
-+        pci_set_word(dev->config + PCI_SUBSYSTEM_ID, 0x0001);
-+    }
- }
- 
- static void pci_secondary_vga_realize(PCIDevice *dev, Error **errp)
---- a/hw/display/bochs-display.c
-+++ b/hw/display/bochs-display.c
-@@ -6,6 +6,7 @@
-  */
- 
- #include "qemu/osdep.h"
-+#include "hw/homelab-stealth.h"
- #include "qemu/module.h"
- #include "qemu/units.h"
- #include "hw/pci/pci_device.h"
-@@ -292,6 +293,12 @@
-     memory_region_add_subregion(&s->mmio, PCI_VGA_QEXT_OFFSET, &s->qext);
- 
-     pci_set_byte(&s->pci.config[PCI_REVISION_ID], 2);
-+    if (homelab_stealth_on()) {
-+        pci_config_set_vendor_id(dev->config, 0x1028);  /* Dell */
-+        pci_config_set_device_id(dev->config, 0x0001);
-+        pci_set_word(dev->config + PCI_SUBSYSTEM_VENDOR_ID, 0x1028);
-+        pci_set_word(dev->config + PCI_SUBSYSTEM_ID, 0x0001);
-+    }
-     pci_register_bar(&s->pci, 0, PCI_BASE_ADDRESS_MEM_PREFETCH, &s->vram);
-     pci_register_bar(&s->pci, 2, PCI_BASE_ADDRESS_SPACE_MEMORY, &s->mmio);
-
++/* osdep.h (included first by every .c) provides bool and uint8_t. */
++struct PCIDevice;
++
++bool homelab_stealth_on(void);
++
++/*
++ * The firmware only drives the emulated VGA card if it carries QEMU's own PCI ID, but the OS
++ * must not see that ID. So the card keeps it until the OS takes over ACPI, and gets it back
++ * on every reset.
++ */
++void homelab_stealth_hide_vga(struct PCIDevice *vga);
++void homelab_stealth_os_started(void);
++
++#endif

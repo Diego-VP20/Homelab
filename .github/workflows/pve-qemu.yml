@@ -12,8 +12,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
 
 jobs:
   # Build + validate the patch against the currently pinned version. This is the gate: if the
@@ -36,8 +35,8 @@ jobs:
           path: patches/pve-qemu/out/*.deb
           if-no-files-found: error
 
-  # Daily: is there a newer pve-qemu in Proxmox's no-subscription repo? If so, rebase the patch,
-  # rebuild, and open a PR. Fail loudly (red check + PR body note) if the patch stops applying.
+  # Daily: is there a newer pve-qemu in Proxmox's no-subscription repo? If so, try our patch on it
+  # and go red until VERSION is bumped: the host holds our package, so it misses that update.
   watch:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
@@ -68,35 +67,13 @@ jobs:
           echo "latest=$LATEST" >> "$GITHUB_OUTPUT"
           if [ "$PINNED" = "$LATEST" ]; then echo "newer=false" >> "$GITHUB_OUTPUT";
           else echo "newer=true" >> "$GITHUB_OUTPUT"; fi
-      - name: Rebase patch + rebuild on the new version
+      - name: Build the new version with our patch
         if: steps.check.outputs.newer == 'true'
         id: rebuild
+        continue-on-error: true
+        run: bash patches/pve-qemu/build-pve-qemu.sh "${{ steps.check.outputs.latest }}"
+      - name: Fail until VERSION is bumped
+        if: steps.check.outputs.newer == 'true'
         run: |
-          set -euo pipefail
-          NEW="${{ steps.check.outputs.latest }}"
-          echo "$NEW" > patches/pve-qemu/VERSION
-          chmod +x patches/pve-qemu/build-pve-qemu.sh
-          # build-pve-qemu.sh does `git apply --check` first, so a non-applying patch exits non-zero here.
-          if patches/pve-qemu/build-pve-qemu.sh "$NEW"; then
-            echo "applied=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "applied=false" >> "$GITHUB_OUTPUT"
-            exit 1   # fail loudly: the job goes red, the PR body says the patch needs a human.
-          fi
-      - name: Open PR with the rebuilt package bump
-        if: steps.check.outputs.newer == 'true' && always()
-        uses: peter-evans/create-pull-request@v6
-        with:
-          branch: chore/pve-qemu-${{ steps.check.outputs.latest }}
-          commit-message: "chore(pve-qemu): rebase stealth patch onto ${{ steps.check.outputs.latest }}"
-          title: "chore(pve-qemu): new upstream ${{ steps.check.outputs.latest }}"
-          body: |
-            Proxmox published pve-qemu-kvm **${{ steps.check.outputs.latest }}**
-            (pinned was ${{ steps.check.outputs.pinned }}).
-
-            Patch applied cleanly: **${{ steps.rebuild.outputs.applied }}**.
-            If that is `false`, the build job is RED and this patch must be rebased by hand
-            before merging — do not merge a held QEMU that is missing security fixes.
-
-            <!-- claude-projects-attribution: {"github_login":"Diego-VP20"} -->
-          assignees: Diego-VP20
+          echo "::error::Proxmox released pve-qemu-kvm ${{ steps.check.outputs.latest }}, we pin ${{ steps.check.outputs.pinned }}. Build with our patch: ${{ steps.rebuild.outcome }}. If it worked, bump patches/pve-qemu/VERSION and install the new package (patches/pve-qemu/README.md); else fix the patch first."
+          exit 1

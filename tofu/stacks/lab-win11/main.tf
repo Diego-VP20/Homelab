@@ -1,4 +1,4 @@
-# Stealth Windows 11 VM on the lab net (internet only). This stack builds the VM, stopped and
+# Malware-analysis VM: a stealth Windows 11 on the lab net (internet only). This stack builds the VM, stopped and
 # empty, with hardware a real PC would have: SATA SSD, Intel e1000e NIC, UEFI + Secure Boot +
 # TPM 2.0, no VirtIO, no guest agent, no balloon, no tablet. Everything that needs root@pam
 # (the QEMU `args` that hide the hypervisor and set the Dell firmware/disk/RAM identity) and the
@@ -11,10 +11,11 @@ locals {
 
 resource "proxmox_virtual_environment_vm" "lab_win11" {
   name          = "lab-win11"
+  description   = "Malware analysis: Windows 11 disguised as a Dell Precision 7920. Assume it is infected. Docs: docs/lab-win11.md"
   vm_id         = local.host.vmid
   node_name     = var.proxmox_node
   tags          = ["lab", "lab-win11"]
-  on_boot       = true
+  on_boot       = false         # malware lab: only runs when someone starts it
   started       = false         # Ansible installs Windows and starts it
   machine       = "pc-q35-11.1" # pinned like Proxmox does for Windows: a newer QEMU machine type looks like new hardware to Windows
   bios          = "ovmf"

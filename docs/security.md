@@ -41,7 +41,7 @@ OPNsense 26.7 and Proxmox VE 9.3.1.
 | O6 | Proxmox NIC firewall on a router VM. | Its MAC/IP filter drops forwarded traffic; two firewalls to debug. | Off on the OPNsense NICs only (it is the firewall). Other VMs keep it. | `tofu/stacks/opnsense` |
 | O7 | WAN is a private net, so "Block private networks" would cut the home LAN off; turning it off widens WAN. | Home LAN reaches more than it should. | Off, but WAN only passes proxy, DNS, WireGuard, ping and management (SSH/UI) to the WAN address. Nothing is forwarded inward. Bogons stay blocked. | `managed.xml.j2` rules 100–111 |
 | O8 | Web UI and SSH listen on every interface by default. | A compromised server or lab VM could attack the management plane. | Web UI (8443, HTTPS only) and SSH bound to WAN and VPN only, rules allow them from the home LAN and VPN, SSH keys only, console menu asks for a password. | `managed.xml.j2` |
-| O9 | The lab net's Windows VM browses the internet. | A compromised VM pivots to home devices or services. | Lab may use DNS on the firewall and the internet only; home LAN, servers, VPN, proxy and firewall management blocked and logged. | rules 300–310, [lab](opnsense.md#lab-net) |
+| O9 | The lab net runs live malware with internet access. | It pivots to home devices or services, maps the servers through our DNS, or attacks others from our address. | Internet only: home LAN, servers, VPN and the whole firewall (DNS included) blocked and logged, and so are outbound SMTP, SMB, RDP, SSH and Telnet. Residual: malware can still reach its own servers over other ports; pull the virtual cable if that matters. | rules 301–315, [lab](opnsense.md#lab-net) |
 | O10 | Servers reaching home devices or the lab. | Lateral movement from a compromised service. | Servers may reach the firewall (DNS/proxy) and the internet only; RFC1918/CGNAT/link-local blocked and logged. | rules 200–220 |
 | O11 | Reverse proxy runs as root (plugin default). | A Caddy bug = root on the firewall. | Accepted for now: as `www` Caddy can only bind ports ≥ 1024, which needs port forwards for 80/443. Caddy is a memory-safe Go binary, kept patched with the firewall, and only HTTP(S) is proxied; admin protocols go over WireGuard. Upgrade path: `DisableSuperuser` + ports 8080/8444 + port forwards. | `managed.xml.j2` |
 | O12 | Proxy → backend TLS not verified, internal CA not widely trusted yet. | MITM inside the servers net; certificate warnings. | Accepted until step-ca: then ACME from step-ca and `tls_trust_pool`. Prefer HTTP backends meanwhile. | follow-up (ca thread) |
@@ -50,14 +50,14 @@ OPNsense 26.7 and Proxmox VE 9.3.1.
 | O15 | Config drift from web UI edits. | Undocumented rules that the next deploy silently removes. | Managed parts are owned by the repo (documented); OPNsense keeps a backup before every change. | [opnsense.md](opnsense.md#how-it-is-managed) |
 | O16 | Web UI root login without a second factor. | Stolen password = firewall. | **D.**: System → Access → Users → root → OTP seed (TOTP), then set the auth server to "Local + Timebased One Time Password". | manual |
 
-## lab-win11 (stealth Windows 11 VM)
+## lab-win11 (malware-analysis VM)
 
 Scope: VM 620 on the lab net ([design](lab-win11.md)). Checked on 2026-12-16 against Proxmox
 VE 9.3.1 (QEMU 11.1) and Windows 11 build 26300.9457.
 
 | # | Finding | Risk | Fix | Where |
 | --- | --- | --- | --- | --- |
-| W1 | The VM browses the internet like any desktop. | A compromised Windows pivots to the home LAN, the servers or the host. | Lab net has no uplink and no host IP; OPNsense allows DNS and internet only, everything else blocked and logged (O9). Proxmox NIC firewall on. | `tofu/stacks/lab-win11`, OPNsense rules 300–310 |
+| W1 | The VM runs live malware and has internet access (on purpose). | It pivots to the home LAN, the servers or the host. | Lab net has no uplink and no host IP; OPNsense allows the internet only, everything else blocked and logged (O9). Proxmox NIC firewall on. Off unless someone starts it. | `tofu/stacks/lab-win11`, OPNsense rules 301–315 |
 | W2 | Host-to-guest channels (QEMU guest agent, SPICE, shared folders, clipboard). | Each is a path between Windows and the host. | None of them: no agent, no SPICE, no VirtIO drivers or services, no virtiofs. | `tofu/stacks/lab-win11` |
 | W3 | Hiding the hypervisor needs QEMU `args`, which only root@pam can set. | Pressure to widen the API token. | Ansible sets them over root SSH (`qm set`); the token stays limited (finding 13). | `roles/lab_win11/tasks/main.yml` |
 | W4 | The answer file holds the local password and D.'s product key in plain text. | Secrets left on the host or in `C:\Windows\Panther`. | Password from SOPS, key from `~/homelab/.secrets` (never in the repo). The answer CD and its folder are mode 600 and deleted after Setup; the first-logon script deletes Windows' copy of the answer file and the AutoLogon password; the log contains no secrets. | `roles/lab_win11` |
@@ -65,9 +65,11 @@ VE 9.3.1 (QEMU 11.1) and Windows 11 build 26300.9457.
 | W6 | Automatic BitLocker device encryption on Windows 11 24H2+. | Recovery key saved nowhere (local account); a lost vTPM state would lock the disk. | Turned off in the answer file. The disk lives on the host's ZFS pool, which is the trust boundary anyway. | `templates/autounattend.xml.j2` |
 | W7 | Hidden hypervisor = no Hyper-V enlightenments. | Slower timers/IPIs; Windows left VBS/Memory integrity off on this build. | Accepted: 6 vCPUs are plenty for a desktop. VBS can be turned on in Windows Security (nested Hyper-V works, host has `kvm_intel nested=1`), at the cost of speed and a visible Hyper-V. | accepted |
 | W8 | Spoofed identity values are public in the repo. | Anyone reading the repo can recognise this VM. | Accepted: the disguise is aimed at software inside the VM, not at readers of the repo. | `hosts.yml` |
-| W9 | Windows updates and Defender. | Unpatched desktop on the internet. | Windows Update and Defender stay on (defaults); the VM is not domain-joined and not managed by Ansible after install. | accepted |
+| W9 | Windows updates and Defender. | Unpatched machine on the internet. | Windows Update and Defender stay on (defaults); the VM is not domain-joined and not managed by Ansible after install. | accepted |
 | W10 | Snapshot `clean-install` and TPM/EFI state on the single SSD, no backups. | Disk loss loses the VM. | IaC reinstalls it unattended (finding 11). Keep personal data in it reproducible or synced elsewhere. | accepted |
 | W11 | Extra firmware tables (SMBIOS file, ACPI SSDT) are loaded by QEMU running as root. | A tampered file changes what the guest firmware sees. | Generated/copied from the repo by Ansible into root-owned `/var/lib/homelab` (0644); the SSDT is compiled from the reviewed `.asl` source. | `roles/lab_win11/files` |
+| W12 | VM escape through a QEMU bug. Our patched package is held on the host, so it misses Proxmox's updates: 11.1.3-4 lacked fixes for CVE-2026-137688 (vhost-net), CVE-2026-144214 (e1000e, this VM's NIC) and CVE-2026-132203 (xhci). | Malware takes over the host and with it every VM. | Rebuilt on 11.1.3-7. A daily CI job goes red as soon as Proxmox has a newer version. The play refuses to touch the VM if the host runs another build. Installing it and restarting the VMs is manual. | `patches/pve-qemu` |
+
 ## step-ca
 
 Scope: the internal CA on `ca` (VM 111) and how certificates are trusted ([design](pki.md)).

@@ -28,7 +28,7 @@ overwrite each other's state. Only one person or thread applies a given stack at
 | --- | --- | --- | --- | --- |
 | `lan` | vmbr0 (eno1) | 192.168.0.0/24 | 192.168.0.1 | Home LAN. Only the host, iLO and OPNsense's WAN leg. |
 | `servers` | vmbr1 (no uplink, no host IP) | 10.10.10.0/24 | 10.10.10.1 (OPNsense; forwards `corp.dvpdev.me` to dc01). Windows members: 10.10.10.10 | All services. |
-| `lab` | vmbr2 (no uplink, no host IP) | 10.66.0.0/24 | 10.66.0.1 (OPNsense) | Isolated stealth Windows 11 VM. Internet only, never to `lan` or `servers`. |
+| `lab` | vmbr2 (no uplink, no host IP) | 10.66.0.0/24 | 10.66.0.1 (OPNsense) | Isolated malware-analysis VM. Internet only, never to `lan` or `servers`. |
 | `dev` | vmbr3 (no uplink, no host IP) | 10.20.0.0/24 | 10.20.0.1 (OPNsense) | D.'s work machine. Internet and the reverse proxy, never `lan`, `servers` or `lab`. |
 | admin VPN | WireGuard on OPNsense | 10.99.0.0/24 | | D.'s devices, to reach `servers` for SSH/Ansible. |
 
@@ -67,7 +67,7 @@ points (disks are thin on ZFS). Keep 250 to 300 GB of the SSD actually free.
 | mail | 10.10.10.45 | 145 | Debian | Postfix + Dovecot (internal only) |
 | k3s01, k3s02 | 10.10.10.50, .51 | 150, 151 | Debian | k3s |
 | win11 | 10.10.10.60 | 160 | Windows 11 Ent. | optional domain-joined client |
-| lab-win11 | 10.66.0.20 | 620 | Windows 11 Ent. | stealth Windows 11 VM (internet only) |
+| lab-win11 | 10.66.0.20 | 620 | Windows 11 Ent. | malware analysis: stealth Windows 11 (internet only) |
 | dev | 10.20.0.10 | 210 | Ubuntu 26.04 | D.'s work machine ([dev](dev.md)) |
 
 ## Names and DNS

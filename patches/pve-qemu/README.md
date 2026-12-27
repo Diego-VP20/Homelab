@@ -1,43 +1,57 @@
-# pve-qemu anti-detection (lab analysis VM)
+# pve-qemu anti-detection (malware-analysis VM)
 
-A locally-rebuilt `pve-qemu-kvm` that removes the QEMU fingerprints an evasive malware sample
-checks for, so the analysis VM (VM 620, `lab-win11`) is not trivially detectable as a VM. This
-is defensive sandbox hardening for a private homelab.
+A locally rebuilt `pve-qemu-kvm` without the QEMU fingerprints that evasive malware looks for, so
+samples run in the analysis VM (VM 620, [lab-win11](../../docs/lab-win11.md)) as they would on a
+real PC. This is defensive sandbox hardening for a private homelab.
 
-## Off by default — only VM 620 opts in
-Every change is gated on a fw_cfg sentinel. A VM gets the stealth behaviour only if it passes:
+## Off by default, only VM 620 opts in
+Every change depends on one switch in the VM's `args`:
 
 ```
 -fw_cfg name=opt/org.homelab/stealth,string=on
 ```
 
-in its `args` (VM 620 does, set by root over SSH). With the sentinel absent — every other VM —
-the binary behaves byte-for-byte like stock QEMU. See `0001-homelab-stealth.patch`.
+`roles/lab_win11` sets it for VM 620. Without it, every other VM gets stock QEMU behaviour.
 
 ## What the patch changes (under the switch)
-- drops the ACPI **WAET** table
-- Dell-like ACPI **OEM**/**creator** IDs instead of `BOCHS`/`BXPC`
-- fw_cfg ACPI `_HID` `DELL0002` instead of `QEMU0002`
-- Intel-style PCI IDs on the PCIe root ports (instead of Red Hat `1b36`)
-- a non-QEMU display device ID (instead of `1234:1111`)
 
-The RDTSC/CPU-timing check is intentionally out of scope (would need a custom kernel).
+| Where | Stock QEMU | With the switch |
+| --- | --- | --- |
+| ACPI tables | WAET table, `BOCHS`/`BXPC` IDs, "unspecified" power profile | no WAET, Dell IDs, "workstation" |
+| ACPI devices | `FWCF`/`QEMU0002`, `PNP0A06` with "... Hotplug resources" names | no fw_cfg device, plain `PNP0C02` motherboard resources |
+| PCIe root ports, PCI bridges | Red Hat `1b36:000c`, `1b36:0001` | Intel ICH9 `8086:2940`-`2946`, Intel 21154 `8086:b154` |
+| Subsystem ID of the emulated Intel devices | `1af4:1100` | Dell `1028:073a` |
+| Display | `1234:1111` | ATI ES1000 `1002:515e`, Dell subsystem |
+| TPM | "IBM", "SW TPM" | Infineon SLB9670 |
+
+The display keeps QEMU's own ID until the OS takes over ACPI and gets it back on every reset: the
+UEFI firmware finds the card by that ID, and without it there is no picture at all.
+
+Not covered: CPU timing (needs a patched host kernel) and the structure of QEMU's ACPI code, which
+detectors written against hardened QEMU (such as VMAware) recognise.
 
 ## Build
-`build-pve-qemu.sh 11.1.3-4` (in a Debian 13 container / CI, not on the host). It fetches the
-pinned pve-qemu source, applies the patch, and builds `pve-qemu-kvm_11.1.3-4+homelab1_amd64.deb`.
-The pinned version is in `VERSION`.
+CI builds `pve-qemu-kvm_<VERSION>+homelab1_amd64.deb` on every push that touches this folder
+(`.github/workflows/pve-qemu.yml`), with `build-pve-qemu.sh` in a Debian 13 container. `VERSION`
+pins the Proxmox version.
 
-## CI (`.github/workflows/pve-qemu.yml`)
-- **build**: on every push touching this dir, builds the `.deb` — this is what first proves the
-  patch applies and compiles.
-- **watch**: daily, checks Proxmox for a newer `pve-qemu-kvm`; if found, rebases the patch,
-  rebuilds, and opens a PR. It goes **red** and says so if the patch no longer applies, so a
-  held package that is missing security fixes gets human attention within ~a day.
+A daily job compares `VERSION` with Proxmox's repository. When Proxmox releases a newer version, the
+job builds it with our patch and **stays red until `VERSION` is bumped**. Don't ignore it: the
+package is held on the host, so no VM gets QEMU security fixes until ours is updated.
 
-## Install / revert (Ansible, with `apt-mark hold pve-qemu-kvm`)
-Revert to stock at any time:
+## Install or update
+On a machine with `gh` and root SSH to the host, with the run ID of the build on main:
 
+```bash
+gh run download <run-id> -R Diego-VP20/Homelab -n pve-qemu-kvm-deb -D /tmp/pve-qemu
+scp /tmp/pve-qemu/pve-qemu-kvm_*.deb root@192.168.0.3:/root/
+ssh root@192.168.0.3 'apt-mark unhold pve-qemu-kvm; apt install /root/pve-qemu-kvm_*+homelab1_amd64.deb && apt-mark hold pve-qemu-kvm'
 ```
-apt-mark unhold pve-qemu-kvm && apt install --reinstall pve-qemu-kvm
+
+Then shut down and start **every** VM: a running VM keeps the old QEMU, holes included.
+
+## Back to stock
+
+```bash
+apt-mark unhold pve-qemu-kvm && apt install --reinstall --allow-downgrades pve-qemu-kvm=<version>
 ```

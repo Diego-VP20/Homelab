@@ -22,8 +22,8 @@ admin VPN 10.99.0.0/24 ───────── wg0 10.99.0.1     ┘
 | servers → firewall | DNS, proxy, ping |
 | servers → internet | yes (NAT on 192.168.0.4) |
 | servers → home LAN, lab, dev, VPN | blocked and logged |
-| lab → firewall | DNS only |
-| lab → internet | yes (NAT on 192.168.0.4) |
+| lab → firewall | nothing (the lab uses public DNS) |
+| lab → internet | yes (NAT on 192.168.0.4), except TCP 22, 23, 25, 135, 139, 445, 465, 587 and 3389 |
 | lab → home LAN, servers, VPN | blocked and logged |
 | dev → firewall | DNS, proxy, ping |
 | dev → internet | yes (NAT on 192.168.0.4) |
@@ -121,8 +121,10 @@ Notes for services:
 
 ## Lab net
 
-10.66.0.0/24 holds one isolated Windows 11 VM (lab-win11, 10.66.0.20). No malware analysis
-(D.'s decision, 2026-12-16). It gets DNS from the firewall and the internet (NAT on
-192.168.0.4), but can't reach the home LAN, the servers, the VPN, the proxy or the firewall's
-management. Nothing on the home LAN or servers net can start a connection to it; admin access
+10.66.0.0/24 holds one machine, the malware-analysis VM ([lab-win11](lab-win11.md), 10.66.0.20).
+Assume it is infected. It has internet access on purpose (NAT on 192.168.0.4), but can't reach the
+home LAN, the servers, the VPN, the proxy or anything on the firewall. It uses public DNS, because
+ours would tell malware the name and address of every server. The ports malware uses to send spam or
+spread (SMTP, SMB, RDP, SSH, Telnet) are blocked and logged, so it can't do that from our address.
+Nothing on the home LAN or servers net can start a connection to it; admin access
 is over the VPN.

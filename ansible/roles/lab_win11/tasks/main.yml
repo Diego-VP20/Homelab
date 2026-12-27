@@ -1,4 +1,16 @@
 # Runs on the Proxmox host as root. The VM exists (tofu/stacks/lab-win11).
+- name: Installed QEMU package
+  ansible.builtin.command: dpkg-query -W -f '${Version}' pve-qemu-kvm
+  register: qemu
+  changed_when: false
+
+- name: Host runs the patched QEMU this repo pins
+  ansible.builtin.assert:
+    that: qemu.stdout == lab_win11_qemu_version
+    fail_msg: >-
+      The host has pve-qemu-kvm {{ qemu.stdout }}, the repo pins {{ lab_win11_qemu_version }}.
+      Install it first: patches/pve-qemu/README.md.
+
 - name: Current VM config
   ansible.builtin.command: qm config {{ lab_win11.vmid }}
   register: cfg
